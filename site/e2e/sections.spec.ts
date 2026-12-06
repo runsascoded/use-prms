@@ -86,6 +86,63 @@ test.describe('Section spy (/ route, param mode)', () => {
   })
 })
 
+test.describe('In-page `#id` anchors (param mode)', () => {
+  // Plain `<a href="#…">` links in the spy panel, not `SectionLink`s. Clicks are
+  // dispatched so Playwright doesn't first scroll the link into view (which
+  // would name a section and change the entry Back returns to).
+  const search = (page: Page) => page.evaluate(() => location.search + location.hash)
+  const anchor = (page: Page, href: string) => page.locator(`#spy-anchors a[href="${href}"]`)
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+  })
+
+  test('a plain section anchor is adopted into `?s=` (no hash), lands its section, and Back returns', async ({ page }) => {
+    await anchor(page, '#section-dates').dispatchEvent('click')
+    await expect.poll(() => search(page)).toBe('?s=dates')
+    await expect.poll(() => parkOffset(page, 'section-dates'), { timeout: 5000 }).toBeLessThan(4)
+    await page.goBack()
+    await expect.poll(() => search(page)).toBe('')
+  })
+
+  test('after an anchor, scrolling elsewhere leaves no stale hash; a reload lands on the live section', async ({ page }) => {
+    await anchor(page, '#section-dates').dispatchEvent('click')
+    await expect.poll(() => search(page)).toBe('?s=dates')
+    // The reader takes over (a wheel tick ends the anchor's pursuit), then scrolls to codes.
+    await page.mouse.move(1260, 450)
+    await page.mouse.wheel(0, 10)
+    await page.evaluate(() => {
+      const el = document.getElementById('section-codes')!
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 60)
+    })
+    await expect.poll(() => search(page)).toBe('?s=codes')
+    await page.reload()
+    await expect.poll(() => parkOffset(page, 'section-codes'), { timeout: 5000 }).toBeLessThan(4)
+    expect(await search(page)).toBe('?s=codes')
+  })
+
+  test('an alias anchor canonicalizes', async ({ page }) => {
+    await anchor(page, '#section-date-set').dispatchEvent('click')
+    await expect.poll(() => search(page)).toBe('?s=dates')
+    await expect.poll(() => parkOffset(page, 'section-dates'), { timeout: 5000 }).toBeLessThan(4)
+  })
+
+  test('a fragment naming no section keeps the browser\'s scroll, and spy writes keep the fragment', async ({ page }) => {
+    // Start with a section named: the browser's new entry carries `?s=codes` along.
+    await page.evaluate(() => {
+      const el = document.getElementById('section-codes')!
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 60)
+    })
+    await expect.poll(() => search(page)).toBe('?s=codes')
+    await anchor(page, '#spy-anchors').dispatchEvent('click')
+    // The browser scrolls to it, and the spy names the section that's now in view.
+    await expect.poll(() => search(page)).toBe('?s=sections#spy-anchors')
+    await page.waitForTimeout(600)
+    const anchorTop = await page.evaluate(() => Math.round(document.getElementById('spy-anchors')!.getBoundingClientRect().top))
+    expect([await search(page), anchorTop]).toEqual(['?s=sections#spy-anchors', 0])
+  })
+})
+
 test.describe('Section spy (/hash route)', () => {
   test('the section is written to the query, leaving hash params untouched', async ({ page }) => {
     await page.goto('/hash')

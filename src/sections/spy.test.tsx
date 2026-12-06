@@ -293,6 +293,32 @@ describe('scroll attribution', () => {
     expect([window.location.search, result.current]).toEqual(['?s=b', 'sec-b'])
   })
 
+  it('Back from an adopted `#id` anchor restores the pre-click position, not the anchor target', () => {
+    const { result, rerender } = renderHook(
+      ({ nav }) => { useSectionSpy({ sections: ids, mode: prefixed, nav }); return useSectionInView() },
+      { initialProps: { nav: navAt() } },
+    )
+    const preClick = window.history.state as object
+    // The browser's fragment navigation: a new entry (no state) and `popstate`,
+    // then its native scroll, all before the router (a transition) re-renders.
+    act(() => {
+      window.history.pushState(null, '', '/#sec-b')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    scrollTo(1000)
+    rerender({ nav: navAt({ hash: '#sec-b' }) })
+    wait(300)
+    const scrolls = vi.fn()
+    window.scrollTo = scrolls as unknown as typeof window.scrollTo
+    // Back: the pre-click entry is current again.
+    act(() => {
+      window.history.replaceState(preClick, '', '/')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    rerender({ nav: navAt() })
+    expect([window.location.search, result.current, scrolls.mock.calls[0]]).toEqual(['', '', [{ top: 0, behavior: 'instant' }]])
+  })
+
   it('a shrinking page clamping scrollY neither names a section nor saves the position', () => {
     mount()
     scrollTo(1700)
@@ -304,5 +330,80 @@ describe('scroll attribution', () => {
     scrollTo(100)
     wait(200)
     expect([window.location.search, positions()[key]]).toEqual(['?s=c', 1700])
+  })
+})
+
+describe('fragment adoption after first render (param mode)', () => {
+  const ids = ['sec-a', 'sec-b']
+  const mount = (opts: { aliases?: Record<string, string> } = {}) => {
+    addSections(ids)
+    return renderHook(
+      ({ nav }) => { useSectionSpy({ sections: ids, mode: prefixed, aliases: opts.aliases, nav }); return useSectionInView() },
+      { initialProps: { nav: navAt() } },
+    )
+  }
+  // The browser's fragment navigation: a new entry, then `popstate` (a POP to the router).
+  const followFragment = (rerender: (p: { nav: NavSource }) => void, hash: string) => {
+    window.history.pushState(null, '', `${window.location.pathname}${window.location.search}${hash}`)
+    rerender({ nav: navAt({ search: window.location.search, hash, navType: 'POP' }) })
+  }
+
+  it('a plain `#sec-b` link is adopted into `?s=b` (hash dropped) and jumped to', () => {
+    const jumps = vi.fn()
+    Element.prototype.scrollIntoView = jumps
+    const { result, rerender } = mount()
+    followFragment(rerender, '#sec-b')
+    expect([window.location.search, window.location.hash, result.current, jumps.mock.calls.length > 0])
+      .toEqual(['?s=b', '', 'sec-b', true])
+  })
+
+  it('an alias fragment canonicalizes', () => {
+    const { result, rerender } = mount({ aliases: { 'sec-old': 'sec-b' } })
+    followFragment(rerender, '#sec-old')
+    expect([window.location.search, window.location.hash, result.current]).toEqual(['?s=b', '', 'sec-b'])
+  })
+
+  it('a fragment naming no section is left alone', () => {
+    const { result, rerender } = mount()
+    followFragment(rerender, '#note')
+    expect([window.location.search, window.location.hash, result.current]).toEqual(['', '#note', ''])
+  })
+
+  it('a fragment naming no section keeps the browser\'s scroll, though the new entry carries `?s=`', () => {
+    window.history.replaceState({}, '', '/?s=a')
+    addSections(ids)
+    const { result, rerender } = renderHook(
+      ({ nav }) => { useSectionSpy({ sections: ids, mode: prefixed, nav }); return useSectionInView() },
+      { initialProps: { nav: navAt({ search: '?s=a' }) } },
+    )
+    const jumps = vi.fn()
+    Element.prototype.scrollIntoView = jumps
+    followFragment(rerender, '#note')
+    expect([window.location.search, window.location.hash, result.current, jumps.mock.calls.length])
+      .toEqual(['?s=a', '#note', 'sec-a', 0])
+  })
+
+  it('a router navigation carrying the adopted (stale) hash strips it without jumping', () => {
+    const { result, rerender } = mount()
+    followFragment(rerender, '#sec-b')
+    const jumps = vi.fn()
+    Element.prototype.scrollIntoView = jumps
+    // e.g. `navigate({ ...location, search: '?x=1' })`: the router's location still holds `#sec-b`.
+    window.history.pushState(null, '', '/?x=1#sec-b')
+    rerender({ nav: navAt({ search: '?x=1', hash: '#sec-b', key: 'k2', navType: 'PUSH' }) })
+    expect([window.location.search, window.location.hash, result.current, jumps.mock.calls.length])
+      .toEqual(['?x=1&s=b', '', 'sec-b', 0])
+  })
+})
+
+describe('spy writes drop a section-id hash', () => {
+  it('sectionHref drops a section or alias hash and keeps any other', () => {
+    addSections(['sec-a', 'sec-b'])
+    renderHook(() => useSectionSpy({ sections: ['sec-a', 'sec-b'], mode: prefixed, aliases: { 'sec-old': 'sec-b' }, nav: navAt({ search: '?x=1' }) }))
+    const hrefs = ['#sec-b', '#sec-old', '#note'].map(hash => {
+      window.history.replaceState(window.history.state, '', `/?x=1${hash}`)
+      return sectionHref('sec-a')
+    })
+    expect(hrefs).toEqual(['/?x=1&s=a', '/?x=1&s=a', '/?x=1&s=a#note'])
   })
 })

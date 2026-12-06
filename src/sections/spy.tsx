@@ -23,7 +23,11 @@ export interface NavLocation {
   pathname: string
   search: string
   hash: string
-  /** History-entry key (react-router's `location.key`; `'default'` for an entry it didn't create). */
+  /**
+   * The router's history-entry key (react-router's `location.key`), so a
+   * navigation that keeps the URL still re-runs the spy. Entry identity
+   * (positions, back / forward) uses the spy's own key in `history.state`.
+   */
   key: string
 }
 
@@ -100,6 +104,7 @@ export function useSectionInView(): string {
 let currentMode: SectionMode = { kind: 'fragment' }
 let currentJumpWrite: 'replace' | 'push' = 'replace'
 let currentAliases: Record<string, string> = {}
+let currentIds: () => string[] = () => []
 
 // ----- Mode: decode the section from a location, build a URL that names one -----
 
@@ -115,6 +120,18 @@ function decodeSection(mode: SectionMode, loc: NavLocation): string {
   if (!v) return ''
   const id = mode.decode ? mode.decode(v) : v
   return currentAliases[id] ?? id
+}
+
+/**
+ * The section a URL fragment names (a known id, or an alias of one, made
+ * canonical), else `''`. A param-shaped fragment names none, and neither
+ * does any fragment under `use-prms/hash` (it holds the app's params).
+ */
+function sectionFragment(hash: string): string {
+  const frag = stripLead(hash)
+  if (!frag || /[=&]/.test(frag) || getDefaultStrategy() === hashStrategy) return ''
+  const id = currentAliases[frag] ?? frag
+  return currentIds().includes(id) ? id : ''
 }
 
 /** Mutate `url` so it names section `id` (mode-aware), or clears it when `id` is `''`. */
@@ -138,6 +155,9 @@ function applySection(url: URL, mode: SectionMode, id: string): void {
 function sectionUrl(mode: SectionMode, id: string, pathname?: string): string {
   const url = new URL(window.location.href)
   if (pathname !== undefined) url.pathname = pathname
+  // In param mode the section lives in the param; a fragment naming one (an
+  // in-page anchor not yet adopted) would contradict it, so it goes.
+  if (mode.kind === 'param' && sectionFragment(url.hash)) url.hash = ''
   applySection(url, mode, id)
   return url.pathname + url.search + url.hash
 }
@@ -233,10 +253,20 @@ function savedPosition(cfg: PosConfig, key: string): number | undefined {
   return loadPositions(cfg)[key]
 }
 
-// ----- Entry keys (for the entry the page loaded into) -----
+// ----- Entry keys -----
 
-function entryKey(routerKey: string): string {
-  if (routerKey !== 'default') return routerKey
+/**
+ * Each history entry the spy sees gets its own key, stamped into
+ * `history.state` (`upKey`). Not the router's key: the browser creates entries
+ * for `<a href="#id">` clicks (react-router's key is `'default'` for all of
+ * them), and a scroll can land before the router catches up with a navigation,
+ * so the key must be readable from the entry itself.
+ */
+function liveEntryKey(): string | undefined {
+  return (history.state as { upKey?: string } | null)?.upKey
+}
+
+function entryKey(): string {
   const st = (history.state ?? {}) as { upKey?: string }
   if (st.upKey) return st.upKey
   const upKey = `up-${Math.random().toString(36).slice(2, 10)}`
@@ -324,6 +354,7 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
   currentAliases = aliases
 
   const prev = useRef<NavSection | null>(null)
+  const prevHash = useRef('')
   const keyRef = useRef('')
   const target = useRef<NavScroll>({ kind: 'none' })
   const stopPursuit = useRef<() => void>(() => {})
@@ -344,6 +375,7 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
   }, [])
 
   const idsFor = (): string[] => resolveIds(opts.sections)
+  currentIds = idsFor
 
   const pursue = (): void => {
     stopPursuit.current()
@@ -393,28 +425,42 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
   useLayoutEffect(() => {
     if (!mode) return
     const from = prev.current
-    let next: NavSection = { pathname: location.pathname, section: decodeSection(mode, location), key: location.key }
+    const fresh = !liveEntryKey()
+    const k = entryKey()
+    let next: NavSection = { pathname: location.pathname, section: decodeSection(mode, location), key: k }
 
-    // On first render in param mode, adopt a `#id` fragment that names a known
-    // section (or alias) into the param, then drop the fragment.
-    if (!from && mode.kind === 'param' && (mode.adoptFragment ?? true) && location.hash) {
-      const frag = stripLead(location.hash)
-      const canonical = aliases[frag] ?? frag
-      const hashEntry = getDefaultStrategy() === hashStrategy
-      const looksLikeParams = /[=&]/.test(frag)
-      if (!looksLikeParams && (!hashEntry) && idsFor().includes(canonical)) {
-        next = { ...next, section: canonical }
-        publishSection(canonical)
-        silentReplaceState(history.state, '', adoptedUrl(mode, canonical))
-      }
+    // Param mode: a `#id` fragment naming a known section (or alias) moves
+    // into the param, and the fragment is dropped. A fresh one (first render,
+    // a native anchor's POP, or a fragment the router hadn't seen) is a jump to
+    // that section. One carried over from stale router state (the router never
+    // saw the silent adoption) is only dropped.
+    const frag = mode.kind === 'param' && (mode.adoptFragment ?? true) ? sectionFragment(location.hash) : ''
+    const adopted = !!frag && (!from || navType === 'POP' || location.hash !== prevHash.current)
+    if (adopted) next = { ...next, section: frag }
+    // The browser's own navigation to an `#anchor` naming no section (a fresh
+    // entry, same path, new hash): its native scroll stands. Not a traversal
+    // to the `?s=` it carried over, and the old entry's pursuit is over.
+    const nativeAnchor = mode.kind === 'param' && !!from && navType === 'POP' && fresh && !frag
+      && location.pathname === from.pathname && !!location.hash && location.hash !== prevHash.current
+    if (frag) {
+      const url = new URL(window.location.href)
+      url.hash = ''
+      silentReplaceState(history.state, '', adopted ? adoptedUrl(mode, frag) : url.pathname + url.search)
     }
+    prevHash.current = location.hash
 
     const curLive = from ? liveSection : next.section
-    const k = entryKey(location.key)
-    const act = navScroll(from, next, navType, curLive, savedPosition(posCfg, k))
+    const saved = savedPosition(posCfg, k)
+    const act: NavScroll = nativeAnchor ? { kind: 'none' } : adopted && from
+      ? navType === 'POP' && saved !== undefined ? { kind: 'restore', y: saved } : { kind: 'section', id: frag }
+      : navScroll(from, next, navType, curLive, saved)
     prev.current = next
     keyRef.current = k
     if (act.kind === 'none') {
+      if (nativeAnchor) {
+        stopPursuit.current()
+        target.current = act
+      }
       // The page doesn't move. A router navigation built from stale state (its
       // own section, from before the reader scrolled) mustn't make the URL lie:
       // rewrite it back to the live section. With `write: 'off'` the URL isn't
@@ -462,7 +508,10 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       const h = document.documentElement.scrollHeight
       if (h < lastH) { lastH = h; return }
       lastH = h
-      savePosition(posCfg, keyRef.current, window.scrollY)
+      // The entry's own key: a fresh one (the browser's, for an `#id` click)
+      // has none until the spy sees it, and this scroll isn't the old entry's.
+      const key = liveEntryKey()
+      if (key) savePosition(posCfg, key, window.scrollY)
       if (write === 'off') return
       const id = sectionInView(idsFor(), reference)
       if (id === liveSection) return
@@ -481,11 +530,19 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       if (raf || isSpyScroll(performance.now())) return
       raf = requestAnimationFrame(() => { raf = 0; sync() })
     }
+    // Leaving an entry by `popstate` (back / forward, an `#id` click): save
+    // where the reader left it, even if they never scrolled there. It fires
+    // before a fragment navigation's own scroll, and before the router updates.
+    const onPop = (): void => {
+      if (keyRef.current && !isSpyScroll(performance.now())) savePosition(posCfg, keyRef.current, window.scrollY)
+    }
     for (const ev of INPUT_EVENTS) window.addEventListener(ev, onInput, { passive: true, capture: true })
     window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('popstate', onPop, { capture: true })
     return () => {
       for (const ev of INPUT_EVENTS) window.removeEventListener(ev, onInput, { capture: true })
       window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('popstate', onPop, { capture: true })
       if (raf) cancelAnimationFrame(raf)
       clearTimeout(trail)
       history.scrollRestoration = prevRestoration

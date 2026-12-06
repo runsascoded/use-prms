@@ -17,7 +17,7 @@ export type NavType = 'POP' | 'PUSH' | 'REPLACE'
 export interface NavSection {
   pathname: string
   section: string
-  /** History-entry key (react-router's `location.key`; `'default'` otherwise). */
+  /** History-entry key (the spy's own, stamped into `history.state`). */
   key: string
 }
 

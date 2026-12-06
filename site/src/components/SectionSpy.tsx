@@ -55,6 +55,9 @@ export const SECTION_NAV: readonly [string, string][] = [
   ['section-map', 'Map view'],
 ]
 
+// A retired section id, to show `aliases`: `#section-date-set` lands on (and names) `dates`.
+const aliases = { 'section-date-set': 'section-dates' }
+
 /** Mount the page's one section spy. `spyMode` is driven by the panel's toggle. */
 export function useDemoSectionSpy(spyMode: SpyMode): void {
   const location = useLocation()
@@ -63,6 +66,7 @@ export function useDemoSectionSpy(spyMode: SpyMode): void {
     sections: { selector: 'section[id^="section-"]' },
     mode: spyMode === 'fragment' ? { kind: 'fragment' } : paramMode,
     write: spyMode === 'off' ? 'off' : 'replace',
+    aliases,
     nav: {
       location: { pathname: location.pathname, search: location.search, hash: location.hash, key: location.key },
       navType,
@@ -110,6 +114,12 @@ export function SectionSpyPanel({ spyMode, setSpyMode, pageMode }: {
           >{lbl}</button>
         ))}
       </div>
+      <p id="spy-anchors" style={{ fontSize: '0.9rem' }}>
+        Plain <code>{'<a href="#…">'}</code> links (not <code>SectionLink</code>) are
+        adopted into <code>?s=</code> too: <a href="#section-dates">#section-dates</a>,
+        or a retired id via <code>aliases</code>: <a href="#section-date-set">#section-date-set</a>.
+        A fragment that names no section is left alone: <a href="#spy-anchors">#spy-anchors</a>.
+      </p>
       <div className="controls" style={{ marginTop: '0.5rem' }}>
         <div style={{ fontSize: '0.85rem', opacity: 0.85 }}>
           In view: <strong>{cur ? label(cur) : '(top)'}</strong>
