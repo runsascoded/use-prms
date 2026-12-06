@@ -1,6 +1,6 @@
 # Cloudflare per-PR previews; move the demo off GitHub Pages
 
-**Status**: deployed & verified live 2026-10-18. Prod runs at `https://use-prms.ryan-0dc.workers.dev` (all routes 200; `/vue.html` → `/vue`); a `/preview` on PR #1 produced a live `https://use-prms-pr-1.ryan-0dc.workers.dev`. Only remaining owner step: bind the custom domain + disable GH Pages (see [Manual prerequisites](#manual-prerequisites)) — then this moves to `specs/done/`. Adopts the per-PR preview pattern [`jc-taxes`][jct] set up (`.github/workflows/preview.yml` + `preview-gate.cjs` + `preview-config.mjs`), adapted from a Worker app to use-prms' static Vite demo.
+**Status**: deployed & verified live 2026-10-18. Prod runs at `https://use-prms.ryan-0dc.workers.dev` (all routes 200; `/vue.html` → `/vue`); a `/preview` on PR #1 produced a live `https://use-prms-pr-1.ryan-0dc.workers.dev`. Done 2026-10-18: `prms.rbw.sh` is bound to the `use-prms` Worker as a custom domain (its old GH-Pages DNS record deleted first), GH Pages is disabled, and the README links point at `prms.rbw.sh`. Adopts the per-PR preview pattern [`jc-taxes`][jct] set up (`.github/workflows/preview.yml` + `preview-gate.cjs` + `preview-config.mjs`), adapted from a Worker app to use-prms' static Vite demo.
 
 ### Fixes found on first live run (the preview/section CI had never run before — those commits were held)
 
@@ -54,7 +54,7 @@ A static-assets Worker (no `main` script):
 ## Manual prerequisites (owner) <a id="manual-prerequisites"></a>
 
 1. Create a Cloudflare API token (Workers Scripts: Edit) on the account that owns `rbw.sh` → add repo secret `CLOUDFLARE_API_TOKEN`. (account_id is already in `wrangler.jsonc`.)
-2. **Pick the prod domain and bind it to the `use-prms` Worker** (CF dashboard → the Worker → custom domain). The old GH Pages CNAME was `prms.rbw.sh`, but the README links `use-prms.runsascoded.com` — decide which (or both) the Worker serves, and disable the GH Pages site.
+2. **Bind the prod domain to the `use-prms` Worker** (CF dashboard → the Worker → custom domain). Chose `prms.rbw.sh` (the old GH Pages CNAME). The README's `use-prms.runsascoded.com` links were already broken and now point at `prms.rbw.sh`. The GH Pages site is disabled.
 
 Until (1) exists, the CI config is in place but the deploy/preview jobs can't run; everything else (lib, tests, e2e, `build-dist`, release) is unaffected. First `main` push after (1) deploys to the workers.dev URL even before (2); the custom domain just makes it reachable at the friendly name.
 
@@ -76,4 +76,4 @@ Landed in CI without Pulumi, as decided:
 - The gate script's `node --test` suite passes in CI.
 - `specs/cf-pr-previews.md` updated to final state and moved to `specs/done/`.
 
-[jct]: ../../../jc-taxes/.github/workflows/preview.yml
+[jct]: ../../../../jc-taxes/.github/workflows/preview.yml
