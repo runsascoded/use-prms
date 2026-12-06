@@ -1,5 +1,14 @@
 import { test, expect } from '@playwright/test'
 
+// The section spy names the section in view after any scroll, including
+// Playwright's actionability scroll before a click or fill, which would add
+// `s=` to the exact URLs these tests assert. They cover params, not the spy
+// (that's sections.spec.ts), so switch it off (the demo remembers the panel's
+// choice per tab).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('use-prms:demo:spy-mode', 'off'))
+})
+
 test.describe('Query Params (/ route)', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/')

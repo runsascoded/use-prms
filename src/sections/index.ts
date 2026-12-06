@@ -15,8 +15,6 @@ export {
   navScroll,
   sectionInView,
   referenceLine,
-  isUserScroll,
-  resetUserScroll,
 } from './spy.js'
 
 export type {

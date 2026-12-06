@@ -22,19 +22,32 @@ test.describe('Section spy (/ route, param mode)', () => {
     await page.goto('/')
   })
 
-  test('programmatic scroll writes nothing; a reader scroll names the section', async ({ page }) => {
-    // Programmatic scroll: no reader input → the spy must not write.
+  test('any scroll names the in-view section, with or without reader input; the top names none', async ({ page }) => {
+    // No input event precedes these scrolls, as with Vimium, find-in-page or an app's `scrollTo`.
     await page.evaluate(() => {
       const el = document.getElementById('section-codes')!
       window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 60)
     })
-    await page.waitForTimeout(300)
-    expect(new URL(page.url()).search).toBe('')
+    await expect.poll(() => new URL(page.url()).search).toBe('?s=codes')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect.poll(() => new URL(page.url()).search).toBe('')
 
     // Reader scroll to the bottom: the last section (map) is named.
-    await page.mouse.move(650, 450)
+    // From the right gutter: over the map, MapLibre would take the wheel as a zoom (writing `ll`).
+    await page.mouse.move(1260, 450)
     await page.mouse.wheel(0, 40000)
     await expect.poll(() => new URL(page.url()).search).toBe('?s=map')
+  })
+
+  test('End from the top names the last section, not one passed on the way', async ({ page }) => {
+    // `End` targets the page height at keypress; late-loading header badges
+    // growing the page mid-scroll would leave it short of the bottom.
+    await page.waitForFunction(() => [...document.images].every(img => img.complete))
+    await page.keyboard.press('End')
+    await expect.poll(() => new URL(page.url()).search).toBe('?s=map')
+    // Settled: no later write moves it.
+    await page.waitForTimeout(500)
+    expect(new URL(page.url()).search).toBe('?s=map')
   })
 
   test('a TOC click jumps and names the section', async ({ page }) => {
@@ -76,12 +89,14 @@ test.describe('Section spy (/ route, param mode)', () => {
 test.describe('Section spy (/hash route)', () => {
   test('the section is written to the query, leaving hash params untouched', async ({ page }) => {
     await page.goto('/hash')
-    // Set a hash param so there's something to protect.
-    await page.getByRole('button', { name: 'Disabled' }).click()
+    // Set a hash param so there's something to protect. (Dispatched: `click()`
+    // would first scroll the button into view, and that scroll names its section.)
+    await page.getByRole('button', { name: 'Disabled' }).dispatchEvent('click')
     await expect(page).toHaveURL('/hash#e')
 
     // Reader scroll to the bottom → ?s=map added, #e preserved.
-    await page.mouse.move(650, 450)
+    // From the right gutter: over the map, MapLibre would take the wheel as a zoom (writing `ll`).
+    await page.mouse.move(1260, 450)
     await page.mouse.wheel(0, 40000)
     await expect.poll(() => {
       const u = new URL(page.url())

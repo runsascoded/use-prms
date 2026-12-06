@@ -15,6 +15,7 @@ import {
   type SectionMode,
 } from './index.js'
 import { useUrlState, stringParam, setDefaultStrategy, queryStrategy, hashStrategy } from '../index.js'
+import { resetScrollAttribution } from './userScroll.js'
 
 const navAt = (
   { search = '', hash = '', pathname = '/', key = 'default', navType = 'POP' as NavType } = {},
@@ -37,6 +38,7 @@ function addSections(ids: string[]): void {
 }
 
 beforeEach(() => {
+  resetScrollAttribution()
   window.history.replaceState({}, '', '/')
   document.body.innerHTML = ''
   // happy-dom lacks these scroll APIs.
@@ -195,5 +197,112 @@ describe('mode identity', () => {
     rerender()
     rerender()
     expect(add.mock.calls.filter(([type]) => type === 'scroll').length).toBe(1)
+  })
+})
+
+describe('scroll attribution', () => {
+  // vh 900, page 3000 (maxY 2100), header line at 150. Document tops a 200,
+  // b 1000, c 1800, so the in-view section is a from scrollY 50, b from 850,
+  // c from 1650 (no bottom slide: each reaches the line).
+  const ids = ['sec-a', 'sec-b', 'sec-c']
+  const tops: Record<string, number> = { 'sec-a': 200, 'sec-b': 1000, 'sec-c': 1800 }
+  let y = 0
+  let height = 3000
+  const saved: [object, string, PropertyDescriptor | undefined][] = []
+  const stub = (obj: object, prop: string, desc: PropertyDescriptor) => {
+    saved.push([obj, prop, Object.getOwnPropertyDescriptor(obj, prop)])
+    Object.defineProperty(obj, prop, { configurable: true, ...desc })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
+    y = 0
+    height = 3000
+    stub(window, 'innerHeight', { value: 900 })
+    stub(window, 'scrollY', { get: () => y })
+    stub(document.documentElement, 'scrollHeight', { get: () => height })
+    addSections(ids)
+    for (const id of ids) {
+      document.getElementById(id)!.getBoundingClientRect = () => ({ top: tops[id] - y }) as DOMRect
+    }
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    for (const [obj, prop, desc] of saved.splice(0).reverse()) {
+      if (desc) Object.defineProperty(obj, prop, desc)
+      else delete (obj as Record<string, unknown>)[prop]
+    }
+  })
+
+  /** Move the page and fire `scroll` (no input event, as with Vimium or find-in-page), then let a frame run. */
+  const scrollTo = (to: number) => {
+    act(() => {
+      y = to
+      window.dispatchEvent(new Event('scroll'))
+      vi.advanceTimersByTime(20)
+    })
+  }
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+  const mount = (search = '') => {
+    window.history.replaceState({}, '', `/${search}`)
+    return renderHook(() => {
+      useSectionSpy({ sections: ids, mode: prefixed, nav: navAt({ search }) })
+      return useSectionInView()
+    })
+  }
+
+  it('a scroll with no reader input names the in-view section; at the top, none', () => {
+    const { result } = mount()
+    scrollTo(900)
+    wait(200)
+    expect([window.location.search, result.current]).toEqual(['?s=b', 'sec-b'])
+    scrollTo(0)
+    wait(200)
+    expect([window.location.search, result.current]).toEqual(['', ''])
+  })
+
+  it('a burst ending inside the write throttle still names the final section', () => {
+    mount()
+    wait(1000)  // past the page's first 100ms, where the old `lastWrite = 0` throttled every write
+    // Reader input, so the old input-whitelist rule also counts these as the reader's.
+    window.dispatchEvent(new Event('wheel'))
+    scrollTo(900)
+    expect(window.location.search).toBe('?s=b')
+    scrollTo(1700)  // within 100ms of the write above: throttled
+    wait(200)
+    expect(window.location.search).toBe('?s=c')
+  })
+
+  it('scrolls during a pursuit (deep link) name nothing', () => {
+    // scrollIntoView is a no-op here, so the pursuit of `c` never settles.
+    const { result } = mount('?s=c')
+    scrollTo(900)
+    wait(200)
+    expect([window.location.search, result.current]).toEqual(['?s=c', 'sec-c'])
+  })
+
+  it("a jump's smooth scroll names nothing; once it settles, scrolls name sections again", () => {
+    const { result } = mount()
+    act(() => jumpToSection('sec-c'))
+    for (const to of [300, 900, 1500, 1700]) { scrollTo(to); wait(16) }
+    wait(300)
+    expect([window.location.search, result.current]).toEqual(['?s=c', 'sec-c'])
+    scrollTo(900)
+    wait(200)
+    expect([window.location.search, result.current]).toEqual(['?s=b', 'sec-b'])
+  })
+
+  it('a shrinking page clamping scrollY neither names a section nor saves the position', () => {
+    mount()
+    scrollTo(1700)
+    wait(200)
+    const key = (window.history.state as { upKey: string }).upKey
+    const positions = () => JSON.parse(sessionStorage.getItem('use-prms:sections:pos') ?? '{}') as Record<string, number>
+    expect([window.location.search, positions()[key]]).toEqual(['?s=c', 1700])
+    height = 1000
+    scrollTo(100)
+    wait(200)
+    expect([window.location.search, positions()[key]]).toEqual(['?s=c', 1700])
   })
 })

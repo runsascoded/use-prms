@@ -17,7 +17,7 @@ import {
 } from 'use-prms'
 import { FloatDemo } from './FloatDemo'
 import { MapDemo } from './MapDemo'
-import { useDemoSectionSpy, SectionSpyPanel, SectionTOC, type SpyMode } from './SectionSpy'
+import { useDemoSectionSpy, useSpyMode, SectionSpyPanel, SectionTOC } from './SectionSpy'
 
 const themes = ['light', 'dark', 'auto'] as const
 export type Theme = typeof themes[number]
@@ -266,7 +266,7 @@ export function ParamsDemo({
   const location = useLocation()
   const [activeKeys, setActiveKeys] = useState<string[]>([])
   const [urlHoverKeys, setUrlHoverKeys] = useState<string[] | null>(null)
-  const [spyMode, setSpyMode] = useState<SpyMode>('param')
+  const [spyMode, setSpyMode] = useSpyMode(mode)
   useDemoSectionSpy(spyMode)
 
   // Combined active keys from section hover and URL hover, expanded to include grouped keys
@@ -292,6 +292,10 @@ export function ParamsDemo({
   // catalogue, keyed to this page's strategy). Merges under the live hooks
   // Home/HashDemo mounted. Disposed on unmount / mode change.
   useEffect(() => describeParams(PARAM_DOCS, { strategy: mode }), [mode])
+  // The section spy's `?s=` is always in the query, even under /hash. Described,
+  // it's a standing row instead of a "Not recognized" line that comes and goes
+  // (shifting the page) as the spy names and clears sections.
+  useEffect(() => describeParams({ s: SECTION_DOC }, { strategy: 'query' }), [])
 
   // Get background color for a section based on its param keys
   const getSectionStyle = (keys: string[]) => {
@@ -1005,6 +1009,8 @@ const PARAM_DOCS: Record<string, { label: string; description: string }> = {
   xy: { label: 'Point', description: 'An (x, y) pair sharing exponent bits.' },
   ll: { label: 'Map view', description: 'lat / lng / zoom packed on one key.' },
 }
+
+const SECTION_DOC = { label: 'Section', description: 'The section in view, written by the section spy (use-prms/sections).' }
 
 function formatValue(value: unknown): string {
   if (value === undefined) return 'undefined'

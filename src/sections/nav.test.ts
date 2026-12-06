@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { navScroll, sectionInView, referenceLine, defaultReference, type NavSection } from './nav.js'
-import { isUserScroll, resetUserScroll } from './userScroll.js'
+import { beginJump, beginPursuit, extendJump, isSpyScroll, markOwnScroll, onInput, resetScrollAttribution } from './userScroll.js'
 
 const sec = (pathname: string, section = '', key = 'k0'): NavSection => ({ pathname, section, key })
 
@@ -182,10 +182,48 @@ describe('referenceLine', () => {
   })
 })
 
-describe('isUserScroll', () => {
-  it('a scroll with no reader input (programmatic, a layout clamp) is not the reader’s', () => {
-    resetUserScroll()
-    // Even in the page's first second (`performance.now()` near 0).
-    expect([isUserScroll(5), isUserScroll(performance.now())]).toEqual([false, false])
+describe('isSpyScroll', () => {
+  afterEach(() => { vi.useRealTimers(); resetScrollAttribution() })
+
+  it('idle, no scroll is the spy\'s: Vimium, find-in-page, an app\'s scrollTo all count as the reader\'s', () => {
+    resetScrollAttribution()
+    expect([isSpyScroll(5), isSpyScroll(performance.now())]).toEqual([false, false])
+  })
+
+  it('a pursuit holds until its end, which is idempotent; overlapping pursuits each hold', () => {
+    resetScrollAttribution()
+    const endA = beginPursuit()
+    const endB = beginPursuit()
+    const now = performance.now()
+    endA()
+    endA()
+    const afterA = isSpyScroll(now)
+    endB()
+    expect([afterA, isSpyScroll(now)]).toEqual([true, false])
+  })
+
+  it('an instant scrollTo is the spy\'s for 100ms', () => {
+    vi.useFakeTimers({ toFake: ['performance'] })
+    resetScrollAttribution()
+    markOwnScroll()
+    const t = performance.now()
+    expect([isSpyScroll(t), isSpyScroll(t + 99), isSpyScroll(t + 100)]).toEqual([true, true, false])
+  })
+
+  it('a jump holds until its scroll events stop for 150ms; reader input releases it at once', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    resetScrollAttribution()
+    const states: boolean[] = []
+    beginJump()
+    vi.advanceTimersByTime(100)
+    extendJump()  // a scroll event 100ms in: still scrolling
+    vi.advanceTimersByTime(100)
+    states.push(isSpyScroll(0))
+    vi.advanceTimersByTime(60)
+    states.push(isSpyScroll(0))
+    beginJump()
+    onInput(new Event('wheel'))
+    states.push(isSpyScroll(0))
+    expect(states).toEqual([true, false, false])
   })
 })

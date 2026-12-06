@@ -722,7 +722,7 @@ const inView = useSectionInView()   // the current section (a store; for TOC hig
 What you get:
 
 - **Deep links that land** — `?s=diff` (or `#diff`) scrolls its section under the header on load, *pursuing* it as late content (query data, lazy charts) settles above.
-- **A URL that names the view** — the reader's scrolling writes the in-view section with `replaceState` (no history spam), written *silently* so no `useUrlState` consumer re-renders per frame.
+- **A URL that names the view** — after any scroll the reader makes (wheel, keys, scrollbar, but also Vimium, find-in-page, an app's `scrollTo`), the in-view section is written with `replaceState` (no history spam), *silently* so no `useUrlState` consumer re-renders per frame, and always ending on the section actually in view. Only the spy's own scrolls (a deep link or restore being pursued, a jump settling) name nothing.
 - **Back/forward restore** — each history entry returns to where it was left.
 - **Param mode for dOGI** — the fragment never reaches the server, but `?s=diff` does, so a Cloudflare Worker can render a per-section `og:image`. Under `use-prms/hash` the section defaults to the query (`?s=diff#e&c=5`) so it stays server-visible.
 

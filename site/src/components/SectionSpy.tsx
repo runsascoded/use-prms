@@ -4,6 +4,28 @@ import { useSectionSpy, useSectionInView, SectionLink, type SectionMode } from '
 
 export type SpyMode = 'param' | 'fragment' | 'off'
 
+const SPY_MODE_KEY = 'use-prms:demo:spy-mode'
+const isSpyMode = (v: unknown): v is SpyMode => v === 'param' || v === 'fragment' || v === 'off'
+
+/**
+ * The panel's spy mode, remembered per tab: a reload keeps it (e.g. to try a
+ * fragment-mode deep link). Fragment mode is refused under /hash, so a stored
+ * `fragment` falls back to `param` there.
+ */
+export function useSpyMode(pageMode: 'query' | 'hash'): [SpyMode, (m: SpyMode) => void] {
+  const [stored, setStored] = useState<SpyMode>(() => {
+    try {
+      const v = sessionStorage.getItem(SPY_MODE_KEY)
+      return isSpyMode(v) ? v : 'param'
+    } catch { return 'param' }
+  })
+  const set = (m: SpyMode) => {
+    setStored(m)
+    try { sessionStorage.setItem(SPY_MODE_KEY, m) } catch { /* storage off: this mount only */ }
+  }
+  return [pageMode === 'hash' && stored === 'fragment' ? 'param' : stored, set]
+}
+
 // Section id ↔ param value: strip the `section-` prefix (`?s=boolean` ↔ `#section-boolean`).
 const paramMode: SectionMode = {
   kind: 'param',

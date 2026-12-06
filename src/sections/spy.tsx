@@ -13,11 +13,10 @@ import type { ReactElement, ReactNode } from 'react'
 import { getDefaultStrategy, hashStrategy, silentPushState, silentReplaceState } from '../strategies.js'
 import { parseMultiParams, serializeMultiParams } from '../strategies.js'
 import { navScroll, sectionInView, defaultReference, type NavScroll, type NavSection, type NavType, type ReferenceLine } from './nav.js'
-import { INPUT_EVENTS, isUserScroll, lastInputAt, markUserScroll, onInput, resetUserScroll } from './userScroll.js'
+import { INPUT_EVENTS, beginJump, beginPursuit, extendJump, isSpyScroll, lastInputAt, markOwnScroll, onInput } from './userScroll.js'
 
 export type { NavType, NavScroll, NavSection, ReferenceLine } from './nav.js'
 export { navScroll, sectionInView, referenceLine } from './nav.js'
-export { isUserScroll, resetUserScroll } from './userScroll.js'
 
 /** A location reduced to what the spy reads: the full URL parts + the history key. */
 export interface NavLocation {
@@ -171,7 +170,7 @@ function focusSection(el: HTMLElement): void {
 export function jumpToSection(id: string): void {
   const el = document.getElementById(id)
   if (!el) return
-  resetUserScroll()
+  beginJump()
   el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   focusSection(el)
   writeSection(currentMode, id, currentJumpWrite)
@@ -371,9 +370,11 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       el.scrollIntoView({ behavior: 'instant', block: 'start' })
       return false
     }
+    const endPursuit = beginPursuit()
     const stop = (): void => {
       clearInterval(iv)
       for (const ev of INPUT_EVENTS) window.removeEventListener(ev, cancel)
+      endPursuit()
       stopPursuit.current = () => {}
     }
     const cancel = (e: Event): void => {
@@ -423,10 +424,10 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       return
     }
     publishSection(next.section)
-    resetUserScroll()
     target.current = act
     if (act.kind === 'top') {
       stopPursuit.current()
+      markOwnScroll()
       window.scrollTo({ top: 0, behavior: 'instant' })
       publishSection('')
       if (next.section) silentReplaceState(history.state, '', sectionUrl(mode, ''))
@@ -445,34 +446,40 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
 
   useEffect(() => () => stopPursuit.current(), [])
 
-  // Scroll spy: name the in-view section, save positions — reader scroll only.
+  // Scroll spy: save the position and name the in-view section after every
+  // scroll that isn't the spy's own (see `userScroll.ts`).
   useEffect(() => {
     if (!mode) return
     const prevRestoration = history.scrollRestoration
     history.scrollRestoration = 'manual'
     let raf = 0
-    let lastWrite = 0
+    let trail: ReturnType<typeof setTimeout> | undefined
+    let lastWrite = -Infinity
     let lastH = document.documentElement.scrollHeight
+    const sync = (): void => {
+      // A shrinking page clamps scrollY (route teardown, a collapsing panel);
+      // that scroll isn't the reader's, so don't save or name a section from it.
+      const h = document.documentElement.scrollHeight
+      if (h < lastH) { lastH = h; return }
+      lastH = h
+      savePosition(posCfg, keyRef.current, window.scrollY)
+      if (write === 'off') return
+      const id = sectionInView(idsFor(), reference)
+      if (id === liveSection) return
+      // Throttled: a skipped write is retried when the window ends, so the URL
+      // always ends on the section actually in view after a fast scroll.
+      const wait = lastWrite + WRITE_THROTTLE_MS - performance.now()
+      if (wait > 0) {
+        if (!trail) trail = setTimeout(() => { trail = undefined; if (!isSpyScroll(performance.now())) sync() }, wait)
+        return
+      }
+      lastWrite = performance.now()
+      writeSection(mode, id, 'replace')
+    }
     const onScroll = (): void => {
-      const now = performance.now()
-      if (!isUserScroll(now)) return
-      markUserScroll(now)
-      if (raf) return
-      raf = requestAnimationFrame(() => {
-        raf = 0
-        // A shrinking page clamps scrollY (route teardown, a collapsing panel);
-        // that scroll isn't the reader's, so don't save or name a section from it.
-        const h = document.documentElement.scrollHeight
-        if (h < lastH) { lastH = h; return }
-        lastH = h
-        savePosition(posCfg, keyRef.current, window.scrollY)
-        if (write === 'off') return
-        const id = sectionInView(idsFor(), reference)
-        if (id === liveSection) return
-        if (performance.now() - lastWrite < WRITE_THROTTLE_MS) return
-        lastWrite = performance.now()
-        writeSection(mode, id, 'replace')
-      })
+      extendJump()
+      if (raf || isSpyScroll(performance.now())) return
+      raf = requestAnimationFrame(() => { raf = 0; sync() })
     }
     for (const ev of INPUT_EVENTS) window.addEventListener(ev, onInput, { passive: true, capture: true })
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -480,10 +487,8 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       for (const ev of INPUT_EVENTS) window.removeEventListener(ev, onInput, { capture: true })
       window.removeEventListener('scroll', onScroll)
       if (raf) cancelAnimationFrame(raf)
+      clearTimeout(trail)
       history.scrollRestoration = prevRestoration
-      // Leaving the page: forget reader input so a scrollY clamp during the
-      // route teardown (the next page is shorter) isn't saved as a position.
-      resetUserScroll()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, write])
