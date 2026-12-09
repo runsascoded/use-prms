@@ -502,12 +502,18 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
     let trail: ReturnType<typeof setTimeout> | undefined
     let lastWrite = -Infinity
     let lastH = document.documentElement.scrollHeight
+    let lastY = window.scrollY
     const sync = (): void => {
-      // A shrinking page clamps scrollY (route teardown, a collapsing panel);
-      // that scroll isn't the reader's, so don't save or name a section from it.
+      // A shrinking page clamps scrollY up to its new bottom (route teardown, a
+      // collapsing panel); that scroll isn't the reader's, so don't save or name
+      // a section from it. A shrink alone doesn't mean a clamp: content can
+      // resize between the reader's scrolls (text rewrapping after a write).
       const h = document.documentElement.scrollHeight
-      if (h < lastH) { lastH = h; return }
+      const y = window.scrollY
+      const clamped = h < lastH && y < lastY && y >= Math.max(0, h - window.innerHeight) - 1
       lastH = h
+      lastY = y
+      if (clamped) return
       // The entry's own key: a fresh one (the browser's, for an `#id` click)
       // has none until the spy sees it, and this scroll isn't the old entry's.
       const key = liveEntryKey()

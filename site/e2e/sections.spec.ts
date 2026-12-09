@@ -39,6 +39,24 @@ test.describe('Section spy (/ route, param mode)', () => {
     await expect.poll(() => new URL(page.url()).search).toBe('?s=map')
   })
 
+  test('a scroll after the page shrinks (not a clamp) still names the section', async ({ page }) => {
+    // Content resizing between scrolls, as when the demo's text rewraps after a URL write (on Linux CI).
+    // A spacer grows the page, a scroll records that height, then the spacer goes
+    // (below the viewport, so no scroll of its own): the reader's next scroll follows a shrink.
+    await page.evaluate(() => {
+      const spacer = document.createElement('div')
+      spacer.id = 'spacer'
+      spacer.style.height = '500px'
+      document.body.append(spacer)
+    })
+    await page.evaluate(() => window.scrollTo(0, 1))
+    await page.waitForTimeout(200)
+    await page.evaluate(() => document.getElementById('spacer')!.remove())
+    await page.mouse.move(1260, 450)
+    await page.mouse.wheel(0, 40000)
+    await expect.poll(() => new URL(page.url()).search).toBe('?s=map')
+  })
+
   test('End from the top names the last section, not one passed on the way', async ({ page }) => {
     // `End` targets the page height at keypress; late-loading header badges
     // growing the page mid-scroll would leave it short of the bottom.
@@ -138,7 +156,8 @@ test.describe('In-page `#id` anchors (param mode)', () => {
     // The browser scrolls to it, and the spy names the section that's now in view.
     await expect.poll(() => search(page)).toBe('?s=sections#spy-anchors')
     await page.waitForTimeout(600)
-    const anchorTop = await page.evaluate(() => Math.round(document.getElementById('spy-anchors')!.getBoundingClientRect().top))
+    // `+ 0`: a fractional top just above 0 rounds to -0, which `toEqual` tells from 0.
+    const anchorTop = await page.evaluate(() => Math.round(document.getElementById('spy-anchors')!.getBoundingClientRect().top) + 0)
     expect([await search(page), anchorTop]).toEqual(['?s=sections#spy-anchors', 0])
   })
 })

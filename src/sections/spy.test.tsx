@@ -331,6 +331,24 @@ describe('scroll attribution', () => {
     wait(200)
     expect([window.location.search, positions()[key]]).toEqual(['?s=c', 1700])
   })
+
+  it('a reader scroll after the page shrank (not a clamp) names the section and saves the position', () => {
+    mount()
+    scrollTo(1700)
+    wait(200)
+    const key = (window.history.state as { upKey: string }).upKey
+    const positions = () => JSON.parse(sessionStorage.getItem('use-prms:sections:pos') ?? '{}') as Record<string, number>
+    // Content resizes between scrolls (e.g. text rewrapping after a URL write), with no scroll of its own.
+    height = 2900
+    scrollTo(900)
+    wait(200)
+    expect([window.location.search, positions()[key]]).toEqual(['?s=b', 900])
+    // Down to the new bottom (maxY 1900): the reader's, not a clamp.
+    height = 2800
+    scrollTo(1900)
+    wait(200)
+    expect([window.location.search, positions()[key]]).toEqual(['?s=c', 1900])
+  })
 })
 
 describe('fragment adoption after first render (param mode)', () => {
