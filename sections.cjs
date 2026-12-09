@@ -148,23 +148,44 @@ function sectionInView(ids, ref) {
 
 // src/sections/userScroll.ts
 var lastInput = -Infinity;
-var lastUserScroll = -Infinity;
-var USER_SCROLL_MS = 1e3;
-var MOMENTUM_MS = 200;
+var pursuits = 0;
+var ownUntil = -Infinity;
+var jumpTimer;
+var OWN_MS = 100;
+var SETTLE_MS = 150;
 var SCROLL_KEYS = /* @__PURE__ */ new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 var INPUT_EVENTS = ["wheel", "touchmove", "keydown", "pointerdown"];
-function isUserScroll(now) {
-  return now - lastInput < USER_SCROLL_MS || now - lastUserScroll < MOMENTUM_MS;
+function isSpyScroll(now) {
+  return pursuits > 0 || jumpTimer !== void 0 || now < ownUntil;
 }
-function resetUserScroll() {
-  lastInput = -Infinity;
-  lastUserScroll = -Infinity;
+function beginPursuit() {
+  pursuits += 1;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    pursuits -= 1;
+  };
+}
+function markOwnScroll() {
+  ownUntil = performance.now() + OWN_MS;
+}
+function beginJump() {
+  clearTimeout(jumpTimer);
+  jumpTimer = setTimeout(() => {
+    jumpTimer = void 0;
+  }, SETTLE_MS);
+}
+function extendJump() {
+  if (jumpTimer !== void 0) beginJump();
+}
+function release() {
+  clearTimeout(jumpTimer);
+  jumpTimer = void 0;
+  ownUntil = -Infinity;
 }
 function lastInputAt() {
   return lastInput;
-}
-function markUserScroll(now) {
-  lastUserScroll = now;
 }
 function editable(t) {
   const el = t;
@@ -179,6 +200,7 @@ function onInput(e) {
     if (p.target !== document.documentElement && p.clientX < document.documentElement.clientWidth) return;
   }
   lastInput = performance.now();
+  release();
 }
 var NUDGE_MS = 250;
 var WRITE_THROTTLE_MS = 100;
@@ -205,6 +227,7 @@ function useSectionInView() {
 var currentMode = { kind: "fragment" };
 var currentJumpWrite = "replace";
 var currentAliases = {};
+var currentIds = () => [];
 var stripLead = (s) => s.replace(/^[?#]/, "");
 function decodeSection(mode, loc) {
   if (mode.kind === "fragment") {
@@ -216,6 +239,12 @@ function decodeSection(mode, loc) {
   if (!v) return "";
   const id = mode.decode ? mode.decode(v) : v;
   return currentAliases[id] ?? id;
+}
+function sectionFragment(hash) {
+  const frag = stripLead(hash);
+  if (!frag || /[=&]/.test(frag) || getDefaultStrategy() === hashStrategy) return "";
+  const id = currentAliases[frag] ?? frag;
+  return currentIds().includes(id) ? id : "";
 }
 function applySection(url, mode, id) {
   if (mode.kind === "fragment") {
@@ -235,6 +264,7 @@ function applySection(url, mode, id) {
 function sectionUrl(mode, id, pathname) {
   const url = new URL(window.location.href);
   if (pathname !== void 0) url.pathname = pathname;
+  if (mode.kind === "param" && sectionFragment(url.hash)) url.hash = "";
   applySection(url, mode, id);
   return url.pathname + url.search + url.hash;
 }
@@ -261,7 +291,7 @@ function focusSection(el) {
 function jumpToSection(id) {
   const el = document.getElementById(id);
   if (!el) return;
-  resetUserScroll();
+  beginJump();
   el.scrollIntoView({ behavior: "smooth", block: "start" });
   focusSection(el);
   writeSection(currentMode, id, currentJumpWrite);
@@ -323,8 +353,10 @@ function savePosition(cfg, key, y) {
 function savedPosition(cfg, key) {
   return loadPositions(cfg)[key];
 }
-function entryKey(routerKey) {
-  if (routerKey !== "default") return routerKey;
+function liveEntryKey() {
+  return history.state?.upKey;
+}
+function entryKey() {
   const st = history.state ?? {};
   if (st.upKey) return st.upKey;
   const upKey = `up-${Math.random().toString(36).slice(2, 10)}`;
@@ -398,6 +430,7 @@ function useSectionSpy(opts = {}) {
   currentJumpWrite = jumpWrite;
   currentAliases = aliases;
   const prev = react.useRef(null);
+  const prevHash = react.useRef("");
   const keyRef = react.useRef("");
   const target = react.useRef({ kind: "none" });
   const stopPursuit = react.useRef(() => {
@@ -415,6 +448,7 @@ function useSectionSpy(opts = {}) {
     };
   }, []);
   const idsFor = () => resolveIds(opts.sections);
+  currentIds = idsFor;
   const pursue = () => {
     stopPursuit.current();
     const t = target.current;
@@ -443,9 +477,11 @@ function useSectionSpy(opts = {}) {
       el.scrollIntoView({ behavior: "instant", block: "start" });
       return false;
     };
+    const endPursuit = beginPursuit();
     const stop = () => {
       clearInterval(iv);
       for (const ev of INPUT_EVENTS) window.removeEventListener(ev, cancel);
+      endPursuit();
       stopPursuit.current = () => {
       };
     };
@@ -465,33 +501,38 @@ function useSectionSpy(opts = {}) {
   react.useLayoutEffect(() => {
     if (!mode) return;
     const from = prev.current;
-    let next = { pathname: location.pathname, section: decodeSection(mode, location), key: location.key };
-    if (!from && mode.kind === "param" && (mode.adoptFragment ?? true) && location.hash) {
-      const frag = stripLead(location.hash);
-      const canonical = aliases[frag] ?? frag;
-      const hashEntry = getDefaultStrategy() === hashStrategy;
-      const looksLikeParams = /[=&]/.test(frag);
-      if (!looksLikeParams && !hashEntry && idsFor().includes(canonical)) {
-        next = { ...next, section: canonical };
-        publishSection(canonical);
-        silentReplaceState(history.state, "", adoptedUrl(mode, canonical));
-      }
+    const fresh = !liveEntryKey();
+    const k = entryKey();
+    let next = { pathname: location.pathname, section: decodeSection(mode, location), key: k };
+    const frag = mode.kind === "param" && (mode.adoptFragment ?? true) ? sectionFragment(location.hash) : "";
+    const adopted = !!frag && (!from || navType === "POP" || location.hash !== prevHash.current);
+    if (adopted) next = { ...next, section: frag };
+    const nativeAnchor = mode.kind === "param" && !!from && navType === "POP" && fresh && !frag && location.pathname === from.pathname && !!location.hash && location.hash !== prevHash.current;
+    if (frag) {
+      const url = new URL(window.location.href);
+      url.hash = "";
+      silentReplaceState(history.state, "", adopted ? adoptedUrl(mode, frag) : url.pathname + url.search);
     }
+    prevHash.current = location.hash;
     const curLive = from ? liveSection : next.section;
-    const k = entryKey(location.key);
-    const act = navScroll(from, next, navType, curLive, savedPosition(posCfg, k));
+    const saved = savedPosition(posCfg, k);
+    const act = nativeAnchor ? { kind: "none" } : adopted && from ? navType === "POP" && saved !== void 0 ? { kind: "restore", y: saved } : { kind: "section", id: frag } : navScroll(from, next, navType, curLive, saved);
     prev.current = next;
     keyRef.current = k;
     if (act.kind === "none") {
+      if (nativeAnchor) {
+        stopPursuit.current();
+        target.current = act;
+      }
       if (write === "off" || next.section === curLive) publishSection(next.section);
       else silentReplaceState(history.state, "", sectionUrl(mode, curLive));
       return;
     }
     publishSection(next.section);
-    resetUserScroll();
     target.current = act;
     if (act.kind === "top") {
       stopPursuit.current();
+      markOwnScroll();
       window.scrollTo({ top: 0, behavior: "instant" });
       publishSection("");
       if (next.section) silentReplaceState(history.state, "", sectionUrl(mode, ""));
@@ -509,48 +550,62 @@ function useSectionSpy(opts = {}) {
     const prevRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
     let raf = 0;
-    let lastWrite = 0;
+    let trail;
+    let lastWrite = -Infinity;
     let lastH = document.documentElement.scrollHeight;
+    let lastY = window.scrollY;
+    const sync = () => {
+      const h = document.documentElement.scrollHeight;
+      const y = window.scrollY;
+      const clamped = h < lastH && y < lastY && y >= Math.max(0, h - window.innerHeight) - 1;
+      lastH = h;
+      lastY = y;
+      if (clamped) return;
+      const key = liveEntryKey();
+      if (key) savePosition(posCfg, key, window.scrollY);
+      if (write === "off") return;
+      const id = sectionInView(idsFor(), reference);
+      if (id === liveSection) return;
+      const wait = lastWrite + WRITE_THROTTLE_MS - performance.now();
+      if (wait > 0) {
+        if (!trail) trail = setTimeout(() => {
+          trail = void 0;
+          if (!isSpyScroll(performance.now())) sync();
+        }, wait);
+        return;
+      }
+      lastWrite = performance.now();
+      writeSection(mode, id, "replace");
+    };
     const onScroll = () => {
-      const now = performance.now();
-      if (!isUserScroll(now)) return;
-      markUserScroll(now);
-      if (raf) return;
+      extendJump();
+      if (raf || isSpyScroll(performance.now())) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        const h = document.documentElement.scrollHeight;
-        if (h < lastH) {
-          lastH = h;
-          return;
-        }
-        lastH = h;
-        savePosition(posCfg, keyRef.current, window.scrollY);
-        if (write === "off") return;
-        const id = sectionInView(idsFor(), reference);
-        if (id === liveSection) return;
-        if (performance.now() - lastWrite < WRITE_THROTTLE_MS) return;
-        lastWrite = performance.now();
-        writeSection(mode, id, "replace");
+        sync();
       });
+    };
+    const onPop = () => {
+      if (keyRef.current && !isSpyScroll(performance.now())) savePosition(posCfg, keyRef.current, window.scrollY);
     };
     for (const ev of INPUT_EVENTS) window.addEventListener(ev, onInput, { passive: true, capture: true });
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("popstate", onPop, { capture: true });
     return () => {
       for (const ev of INPUT_EVENTS) window.removeEventListener(ev, onInput, { capture: true });
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("popstate", onPop, { capture: true });
       if (raf) cancelAnimationFrame(raf);
+      clearTimeout(trail);
       history.scrollRestoration = prevRestoration;
-      resetUserScroll();
     };
   }, [mode, write]);
 }
 
 exports.SectionLink = SectionLink;
-exports.isUserScroll = isUserScroll;
 exports.jumpToSection = jumpToSection;
 exports.navScroll = navScroll;
 exports.referenceLine = referenceLine;
-exports.resetUserScroll = resetUserScroll;
 exports.sectionHref = sectionHref;
 exports.sectionInView = sectionInView;
 exports.useSectionInView = useSectionInView;

@@ -17,7 +17,7 @@ type NavType = 'POP' | 'PUSH' | 'REPLACE';
 interface NavSection {
     pathname: string;
     section: string;
-    /** History-entry key (react-router's `location.key`; `'default'` otherwise). */
+    /** History-entry key (the spy's own, stamped into `history.state`). */
     key: string;
 }
 /** What a location change does to the scroll position. */
@@ -79,17 +79,16 @@ declare function referenceLine(absTops: readonly number[], y: number, maxY: numb
  */
 declare function sectionInView(ids: readonly string[], ref: Required<ReferenceLine>): string;
 
-/** Whether the scroll happening now is the reader's own. */
-declare function isUserScroll(now: number): boolean;
-/** Forget any pending reader input: a navigation's own scroll must not read as theirs. */
-declare function resetUserScroll(): void;
-
 /** A location reduced to what the spy reads: the full URL parts + the history key. */
 interface NavLocation {
     pathname: string;
     search: string;
     hash: string;
-    /** History-entry key (react-router's `location.key`; `'default'` for an entry it didn't create). */
+    /**
+     * The router's history-entry key (react-router's `location.key`), so a
+     * navigation that keeps the URL still re-runs the spy. Entry identity
+     * (positions, back / forward) uses the spy's own key in `history.state`.
+     */
     key: string;
 }
 /** The navigation source: a location + how it was reached. */
@@ -159,4 +158,4 @@ declare function SectionLink({ id, className, children }: {
 declare function useWindowNav(): NavSource;
 declare function useSectionSpy(opts?: SectionSpyOptions): void;
 
-export { type NavLocation, type NavScroll, type NavSection, type NavSource, type NavType, type ReferenceLine, SectionLink, type SectionMode, type SectionSpyOptions, isUserScroll, jumpToSection, navScroll, referenceLine, resetUserScroll, sectionHref, sectionInView, useSectionInView, useSectionSpy, useWindowNav, withoutSection };
+export { type NavLocation, type NavScroll, type NavSection, type NavSource, type NavType, type ReferenceLine, SectionLink, type SectionMode, type SectionSpyOptions, jumpToSection, navScroll, referenceLine, sectionHref, sectionInView, useSectionInView, useSectionSpy, useWindowNav, withoutSection };
