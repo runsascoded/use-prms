@@ -509,6 +509,13 @@ a {
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
+/* A fixed width: the state label changes with the URL (the section spy's `s`
+   as you scroll), and an auto-sized column would rewrap the others. */
+.reflection-table th:nth-child(4),
+.reflection-table td:nth-child(4) {
+  width: 6.5rem;
+  white-space: nowrap;
+}
 .reflection-table th {
   font-weight: 600;
   color: var(--muted);
