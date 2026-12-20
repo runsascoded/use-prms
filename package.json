@@ -1,6 +1,6 @@
 {
   "name": "use-prms",
-  "version": "0.5.0-dist.c281ec4",
+  "version": "0.5.0-dist.1f5857b",
   "main": "./index.cjs",
   "module": "./index.js",
   "types": "./index.d.ts",
@@ -51,5 +51,13 @@
   },
   "author": "Ryan Williams",
   "license": "MIT",
-  "type": "module"
+  "type": "module",
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  }
 }

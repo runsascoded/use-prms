@@ -505,7 +505,7 @@ function useSectionSpy(opts = {}) {
     const k = entryKey();
     let next = { pathname: location.pathname, section: decodeSection(mode, location), key: k };
     const frag = mode.kind === "param" && (mode.adoptFragment ?? true) ? sectionFragment(location.hash) : "";
-    const adopted = !!frag && (!from || navType === "POP" || location.hash !== prevHash.current);
+    const adopted = !!frag && (!from || navType === "POP" || location.hash !== prevHash.current || location.pathname !== from.pathname);
     if (adopted) next = { ...next, section: frag };
     const nativeAnchor = mode.kind === "param" && !!from && navType === "POP" && fresh && !frag && location.pathname === from.pathname && !!location.hash && location.hash !== prevHash.current;
     if (frag) {
