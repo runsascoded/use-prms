@@ -431,11 +431,15 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
 
     // Param mode: a `#id` fragment naming a known section (or alias) moves
     // into the param, and the fragment is dropped. A fresh one (first render,
-    // a native anchor's POP, or a fragment the router hadn't seen) is a jump to
-    // that section. One carried over from stale router state (the router never
-    // saw the silent adoption) is only dropped.
+    // a native anchor's POP, a fragment the router hadn't seen, or any fragment
+    // on a new path, e.g. a `<Navigate replace>` redirect passing the original
+    // URL's hash along) is a jump to that section. One carried over on the same
+    // path from stale router state (the router never saw the silent adoption)
+    // is only dropped.
     const frag = mode.kind === 'param' && (mode.adoptFragment ?? true) ? sectionFragment(location.hash) : ''
-    const adopted = !!frag && (!from || navType === 'POP' || location.hash !== prevHash.current)
+    const adopted = !!frag && (
+      !from || navType === 'POP' || location.hash !== prevHash.current || location.pathname !== from.pathname
+    )
     if (adopted) next = { ...next, section: frag }
     // The browser's own navigation to an `#anchor` naming no section (a fresh
     // entry, same path, new hash): its native scroll stands. Not a traversal

@@ -414,6 +414,26 @@ describe('fragment adoption after first render (param mode)', () => {
   })
 })
 
+describe('a redirect carrying a section fragment', () => {
+  it('lands on the section: e.g. `/c/x#sec-b` redirecting (`<Navigate replace>`) to `/x#sec-b`', () => {
+    const ids = ['sec-a', 'sec-b']
+    window.history.replaceState({}, '', '/c/x#sec-b')
+    addSections(ids)
+    const { result, rerender } = renderHook(
+      ({ nav }) => { useSectionSpy({ sections: ids, mode: prefixed, nav }); return useSectionInView() },
+      { initialProps: { nav: navAt({ pathname: '/c/x', hash: '#sec-b' }) } },
+    )
+    const jumps = vi.fn()
+    Element.prototype.scrollIntoView = jumps
+    // The router never saw the first render's silent adoption, so it redirects with the original hash.
+    window.history.replaceState(null, '', '/x#sec-b')
+    rerender({ nav: navAt({ pathname: '/x', hash: '#sec-b', key: 'k2', navType: 'REPLACE' }) })
+    const { pathname, search, hash } = window.location
+    expect([pathname, search, hash, result.current, jumps.mock.calls.length > 0])
+      .toEqual(['/x', '?s=b', '', 'sec-b', true])
+  })
+})
+
 describe('spy writes drop a section-id hash', () => {
   it('sectionHref drops a section or alias hash and keeps any other', () => {
     addSections(['sec-a', 'sec-b'])
