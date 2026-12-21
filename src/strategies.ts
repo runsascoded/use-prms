@@ -44,9 +44,22 @@ export function parseMultiParams(source: string | URLSearchParams): Record<strin
   return result
 }
 
+const LITERALS: Record<string, string> = { '%2C': ',', '%3A': ':', '%2F': '/', '%40': '@' }
+
+/**
+ * `URLSearchParams` escapes `,` `:` `/` `@` (the form-urlencoded set), but
+ * they're legal in a query or fragment (RFC 3986), and lists read better with
+ * literal commas. A plain replace is safe: an input `%` is written `%25`, so
+ * `%2C` in the output only ever comes from a `,`.
+ */
+export function unescapeLiterals(query: string): string {
+  return query.replace(/%(?:2C|3A|2F|40)/g, esc => LITERALS[esc])
+}
+
 /**
  * Serialize multi-value params to URL string format
  * Repeated keys are serialized as separate entries: key=a&key=b
+ * `,` `:` `/` `@` are written as is (see {@link unescapeLiterals}).
  */
 export function serializeMultiParams(params: Record<string, MultiEncoded>): string {
   const searchParams = new URLSearchParams()
@@ -73,7 +86,7 @@ export function serializeMultiParams(params: Record<string, MultiEncoded>): stri
     result = result ? `${result}&${valuelessPart}` : valuelessPart
   }
 
-  return result
+  return unescapeLiterals(result)
 }
 
 /**

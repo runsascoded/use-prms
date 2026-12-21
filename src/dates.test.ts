@@ -11,7 +11,7 @@ describe('encodeDates', () => {
       '2026-08-22', '2026-08-23', '2026-08-24',
     ]
     expect(encodeDates(week)).toBe('260818-24')
-    // The whole point: 90 chars of `?c=2026-08-24%2C…` becomes 9
+    // The whole point: 76 chars of `?c=2026-08-18,…,2026-08-24` becomes 9
     expect(encodeDates(week)!.length).toBe(9)
   })
 

@@ -261,6 +261,7 @@ alias.
 ## URL Encoding <a id="encoding"></a>
 
 - **Spaces**: Encoded as `+` (standard form-urlencoded)
+- **`,` `:` `/` `@`**: Written as is (`?ym=25-06,26-05`, not `%2C`): they're legal in a query or fragment, and read back the same either way
 - **Defaults**: Omitted from URL (keeps URLs minimal)
 - **Booleans**: Present = true (`?z`), absent = false
 - **Empty values**: Valueless params (`?key` without `=`)

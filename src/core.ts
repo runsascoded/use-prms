@@ -11,6 +11,8 @@
  * The React entry (`use-prms`) and `use-prms/vue` both re-export this.
  */
 
+import { unescapeLiterals } from './strategies.js'
+
 // Fundamental value ↔ URL types.
 export type { Encoded, Param } from './types.js'
 
@@ -47,7 +49,8 @@ export * from './registry.js'
 
 /**
  * Serialize single-value query parameters to a URL query string.
- * Uses URLSearchParams for proper form-urlencoded format (space → +).
+ * Uses URLSearchParams for proper form-urlencoded format (space → +), but
+ * writes `,` `:` `/` `@` as is.
  * Handles valueless params (empty string → ?key without =) manually.
  *
  * @deprecated For multi-value support, use serializeMultiParams instead
@@ -80,7 +83,7 @@ export function serializeParams(params: Record<string, string | undefined>): str
     result = result ? `${result}&${valuelessPart}` : valuelessPart
   }
 
-  return result
+  return unescapeLiterals(result)
 }
 
 /**

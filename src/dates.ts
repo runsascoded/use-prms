@@ -1,8 +1,8 @@
 /**
  * `datesParam`: a set of ISO dates in a URL, contracted to runs.
  *
- * The naive encoding of a week is ~90 chars of mostly redundant digits
- * (`?c=2026-08-18%2C…%2C2026-08-24`); this says the same in 9
+ * The naive encoding of a week is 76 chars of mostly redundant digits
+ * (`?c=2026-08-18,…,2026-08-24`); this says the same in 9
  * (`?c=260818-24`). Three compressions, in order of how much they buy:
  *
  * 1. **Runs contract.** Calendar-consecutive days collapse to `start-end`.

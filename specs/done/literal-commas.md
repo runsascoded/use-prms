@@ -32,3 +32,10 @@ Exact serialized strings, and round-trips through the parsers:
 ## Consumers
 
 No change needed in file-tree or path; they get literal commas when they bump use-prms. Update the `dates.ts` doc's example to match.
+
+## Implementation
+
+- `unescapeLiterals` (`src/strategies.ts`, internal) maps `%2C` `%3A` `%2F` `%40` back to `,` `:` `/` `@`. `serializeMultiParams` and `serializeParams` apply it to their whole output, valueless keys included. The section spy writes through `serializeMultiParams`, so `?s=` gets it too.
+- `src/strategies.test.ts`: the four cases above, plus `#` `?` `%` (still escaped), a repeated key, and a valueless key. Each has an exact string and a round-trip through `parseMultiParams` / `parseParams`, and `queryStrategy` / `hashStrategy` `buildUrl` keep the characters through the `URL` setters.
+- `site/e2e/params.spec.ts`: typing `a,b:c/d@e&f` into the demo's name input writes `?n=a,b:c/d@e%26f` and survives a reload.
+- `dates.ts` doc and its test comment: a naive week is now 76 chars (`?c=2026-08-18,…,2026-08-24`), not ~90. README "URL Encoding" lists the four characters.

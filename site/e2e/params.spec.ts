@@ -44,6 +44,15 @@ test.describe('Query Params (/ route)', () => {
       await expect(page).toHaveURL('/')
     })
 
+    test('string param writes `,` `:` `/` `@` unescaped', async ({ page }) => {
+      const input = page.locator('input[placeholder="Enter name..."]')
+      await input.fill('a,b:c/d@e&f')
+      await expect(page).toHaveURL('/?n=a,b:c/d@e%26f')
+
+      await page.reload()
+      await expect(input).toHaveValue('a,b:c/d@e&f')
+    })
+
     test('number params update URL', async ({ page }) => {
       const countInput = page.locator('input[type="number"]').first()
       await countInput.fill('5')
