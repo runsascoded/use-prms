@@ -37,7 +37,7 @@ import {
   ParamsDemo,
   Theme, themes,
   Metric, metrics,
-  Region, regions, regionCodes, dayTypesParam,
+  Region, regions, regionCodes, dayTypesParam, boroughOrderParam,
 } from './ParamsDemo'
 
 export function Home() {
@@ -51,6 +51,7 @@ export function Home() {
   const [metric, setMetric] = useUrlState('y', codeParam<Metric>('Rides', metrics))
   const [selectedRegions, setSelectedRegions] = useUrlState('rg', codesParam<Region>([...regions], regionCodes))
   const [selectedDayTypes, setSelectedDayTypes] = useUrlState('dy', dayTypesParam)
+  const [boroughOrder, setBoroughOrder] = useUrlState('o', boroughOrderParam)
   const [multiTags, setMultiTags] = useMultiUrlState('tag', multiStringParam())
   const [multiIds, setMultiIds] = useMultiUrlState('id', multiIntParam())
   const { values: batch, setValues: setBatch } = useUrlStates({
@@ -81,6 +82,7 @@ export function Home() {
       metric={metric} setMetric={setMetric}
       selectedRegions={selectedRegions} setSelectedRegions={setSelectedRegions}
       selectedDayTypes={selectedDayTypes} setSelectedDayTypes={setSelectedDayTypes}
+      boroughOrder={boroughOrder} setBoroughOrder={setBoroughOrder}
       multiTags={multiTags} setMultiTags={setMultiTags}
       multiIds={multiIds} setMultiIds={setMultiIds}
       batch={batch} setBatch={setBatch}

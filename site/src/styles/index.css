@@ -260,6 +260,20 @@ button.active {
   border-color: var(--accent);
 }
 
+.perm-list {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.perm-list li {
+  padding: 0.1rem 0;
+}
+
+.perm-list button {
+  margin-right: 0.5rem;
+  padding: 0 0.4rem;
+}
+
 .tag-list {
   display: flex;
   flex-wrap: wrap;

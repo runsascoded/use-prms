@@ -162,6 +162,20 @@ const [dayTypes, setDayTypes] = useUrlState('d', codesParam(
 
 A `codesParam` value is a set: it decodes in `allValues` order and is written in that order, so a selection has one URL however it was made. Group codes must be one character unless a `separator` is given (the third argument also takes a separator string, as before).
 
+### Permutation (list order)
+```typescript
+// A list's order (e.g. a plot legend's, after dragging) as its index among all orders, in base 64
+const series = ['PATH', 'Ferry', 'Bus', 'Rail'] as const
+const [order, setOrder] = useUrlState('o', permutationParam(series))
+// null → omitted (the app's default order applies, e.g. one computed from data)
+// ['Ferry', 'PATH', 'Bus', 'Rail'] → ?o=1, ['Rail', 'Bus', 'Ferry', 'PATH'] → ?o=N (4! − 1 = 23)
+
+// Or with a fixed default, omitted from the URL:
+permutationParam(series, { default: series })  // Param<Series[]>
+```
+
+The index is relative to the canonical list, so it doesn't depend on a view's default order. The list is append-only: items added later go last in old URLs' orders; removing or reordering items changes them. 10 items take at most 4 characters, 20 items 11. Encoding completes a partial order (unknown items dropped, missing ones appended in canonical order). `permutationIndex(order, canonical)` and `permutationAt(index, canonical)` are exported too.
+
 ### Pagination
 ```typescript
 const [page, setPage] = useUrlState('p', paginationParam(20))
@@ -905,6 +919,7 @@ type MultiParam<T> = {
 | `numberArrayParam(init?)` | `Param<number[]>` | Comma-separated numbers |
 | `codeParam(init, codeMap)` | `Param<T>` | Enum with short URL codes |
 | `codesParam(allValues, codeMap, opts?)` | `Param<T[]>` | Multi-value with short codes; `opts`: separator, `default`, `groups` |
+| `permutationParam(canonical, opts?)` | `Param<T[] \| null>` (`Param<T[]>` with `default`) | A list's order, as its permutation index in base 64 |
 | `paginationParam(defaultSize, validSizes?)` | `Param<Pagination>` | Offset + page size |
 | `numberTupleParam<T>(opts)` | `Param<T>` | Heterogeneous number tuple (typed dotted paths, decimals/sigfigs/int per field, signDelim) |
 | `llzParam(opts)` | `Param<LLZ>` | Lat/lng/zoom (+ optional pitch/bearing) |

@@ -42,6 +42,7 @@ export * from './dates.js'
 export * from './float.js'
 export * from './numberTuple.js'
 export * from './tagFilter.js'
+export * from './permutation.js'
 
 // Diagnostics + reflection registry and its read side (pure).
 export * from './diagnostics.js'

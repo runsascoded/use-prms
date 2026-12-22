@@ -43,6 +43,7 @@ export const SECTION_NAV: readonly [string, string][] = [
   ['section-strings', 'String array'],
   ['section-pagination', 'Pagination'],
   ['section-codes', 'Code mapping'],
+  ['section-permutation', 'Permutation'],
   ['section-multi', 'Multi-value'],
   ['section-batch', 'Batch'],
   ['section-alias', 'Alias'],

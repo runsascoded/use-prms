@@ -6,6 +6,7 @@ import {
   clearParams,
   cleanUrl,
   codesParam,
+  permutationParam,
   intParam,
   datesParam,
   describeParams,
@@ -68,6 +69,7 @@ const paramKeyColors: Record<string, number> = {
   y: 6,      // metric (code) - Code Mapping section
   rg: 6,     // regions (codes) - Code Mapping section (same color as y)
   dy: 6,     // day types (codes, default + group) - Code Mapping section
+  o: 3,      // borough order (permutation)
   tag: 7,    // multi tags - Multi-Value section
   id: 7,     // multi ids - Multi-Value section (same color as tag)
   bx: 8,     // batch x - Batch Updates section
@@ -106,6 +108,7 @@ const paramKeySections: Record<string, string> = {
   y: 'section-codes',
   rg: 'section-codes',
   dy: 'section-codes',
+  o: 'section-permutation',
   tag: 'section-multi',
   id: 'section-multi',
   bx: 'section-batch',
@@ -151,6 +154,11 @@ export const dayTypesParam = codesParam<DayType>(dayTypes, { Weekday: 'w', Satur
   default: ['Weekday', 'Saturday', 'Sunday'],
   groups: { e: ['Saturday', 'Sunday'] },
 })
+
+const boroughs = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island'] as const
+export type Borough = typeof boroughs[number]
+// An order of the five, as its index among all 120 (omitted in this order)
+export const boroughOrderParam = permutationParam<Borough>(boroughs, { default: boroughs })
 
 function UrlDisplay({
   search,
@@ -237,6 +245,8 @@ export interface ParamValues {
   setSelectedRegions: (v: Region[]) => void
   selectedDayTypes: DayType[]
   setSelectedDayTypes: (v: DayType[]) => void
+  boroughOrder: Borough[]
+  setBoroughOrder: (v: Borough[]) => void
   multiTags: string[]
   setMultiTags: (v: string[]) => void
   multiIds: number[]
@@ -269,6 +279,7 @@ export function ParamsDemo({
   metric, setMetric,
   selectedRegions, setSelectedRegions,
   selectedDayTypes, setSelectedDayTypes,
+  boroughOrder, setBoroughOrder,
   multiTags, setMultiTags,
   multiIds, setMultiIds,
   batch, setBatch,
@@ -342,6 +353,12 @@ export function ParamsDemo({
     setSelectedDayTypes(selectedDayTypes.includes(dayType)
       ? selectedDayTypes.filter(d => d !== dayType)
       : [...selectedDayTypes, dayType])
+  }
+
+  const moveBoroughUp = (i: number) => {
+    const order = [...boroughOrder]
+    ;[order[i - 1], order[i]] = [order[i], order[i - 1]]
+    setBoroughOrder(order)
   }
 
   const toggleMultiTag = (tag: string) => {
@@ -650,6 +667,32 @@ const dayTypesParam = codesParam<DayType>(['Weekday', 'Saturday', 'Sunday', 'Hol
   { Weekday: 'w', Saturday: 's', Sunday: 'u', Holiday: 'h' },
   { default: ['Weekday', 'Saturday', 'Sunday'], groups: { e: ['Saturday', 'Sunday'] } })
 const [dayTypes, setDayTypes] = useUrlState('dy', dayTypesParam)`}</pre>
+        </details>
+      </section>
+
+      {/* Permutation */}
+      <section id="section-permutation" className="section" style={getSectionStyle(['o'])} onMouseEnter={activate('o')} onMouseLeave={deactivate}>
+        <h2>Permutation (permutationParam)</h2>
+        <div className="controls">
+          <div className="control-group">
+            <label>Order (move up)</label>
+            <ol className="perm-list">
+              {boroughOrder.map((b, i) => (
+                <li key={b}>
+                  <button aria-label={`Move ${b} up`} disabled={i === 0} onClick={() => moveBoroughUp(i)}>↑</button>
+                  {b}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+        <details className="code-sample">
+          <summary>Code</summary>
+          <pre>{`// A list's order as its index among all orders (5 items: 120 → 1-2 chars): ?o=1 swaps the first two.
+// Appending to the list keeps old URLs' orders (new items go last).
+const boroughs = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island'] as const
+const [order, setOrder] = useUrlState('o', permutationParam(boroughs, { default: boroughs }))
+// Without \`default\`: null when absent (for a default order computed from data)`}</pre>
         </details>
       </section>
 
@@ -1039,6 +1082,7 @@ const PARAM_DOCS: Record<string, { label: string; description: string }> = {
   y: { label: 'Metric', description: 'Single value via short code.' },
   rg: { label: 'Regions', description: 'Multi-select via short codes.' },
   dy: { label: 'Day types', description: 'Multi-select; omitted at its default (no holidays), e = Saturday + Sunday.' },
+  o: { label: 'Borough order', description: 'A permutation, as its index among all orders, in base 64.' },
   tag: { label: 'Multi tags', description: 'Repeated key: ?tag=a&tag=b.' },
   id: { label: 'Multi ids', description: 'Repeated key of integers.' },
   bx: { label: 'Batch x', description: 'Batched with by into one history entry.' },

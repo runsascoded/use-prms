@@ -111,6 +111,30 @@ test.describe('Query Params (/ route)', () => {
       await page.goto('/?dy=he')
       await expect(page.locator('.day-types .tag.selected')).toHaveText(['Saturday', 'Sunday', 'Holiday'])
     })
+
+    test('permutation param: an order as its index, the default omitted', async ({ page }) => {
+      const items = page.locator('.perm-list li')
+      const up = (name: string) => page.getByRole('button', { name: `Move ${name} up` })
+      await expect(items).toHaveText(['↑Manhattan', '↑Brooklyn', '↑Queens', '↑Bronx', '↑Staten Island'])
+
+      await up('Brooklyn').click()
+      await expect(page).toHaveURL('/?o=1')
+      await up('Queens').click()
+      await expect(page).toHaveURL('/?o=3')
+      await up('Queens').click()
+      await expect(page).toHaveURL('/?o=5')
+      await expect(items).toHaveText(['↑Queens', '↑Brooklyn', '↑Manhattan', '↑Bronx', '↑Staten Island'])
+      await up('Manhattan').click()
+      await up('Manhattan').click()
+      await expect(page).toHaveURL('/?o=2')
+      await up('Brooklyn').click()
+      await expect(page).toHaveURL('/')
+    })
+
+    test('permutation param reads an order from the URL', async ({ page }) => {
+      await page.goto('/?o=N')
+      await expect(page.locator('.perm-list li')).toHaveText(['↑Bronx', '↑Queens', '↑Brooklyn', '↑Manhattan', '↑Staten Island'])
+    })
   })
 
   test.describe('Reset button', () => {
