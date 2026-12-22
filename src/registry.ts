@@ -59,6 +59,11 @@ export interface ParamRegistration extends ParamDescribe {
   defaultEncoded: Encoded
   /** Mount count — the same key may be read by several components. */
   refs: number
+  /**
+   * The library this param belongs to (the hooks' `owner` option), e.g. `'file-tree'`;
+   * absent for the app's own params. The first registration's, like the metadata.
+   */
+  owner?: string
 }
 
 /** Arguments to {@link registerParam}. */
@@ -69,6 +74,8 @@ export interface RegisterInput extends ParamDescribe {
   param: Param<unknown>
   aliasParams?: Record<string, Param<unknown>>
   multi?: boolean
+  /** The library registering this param; leave unset for the app's own. */
+  owner?: string
 }
 
 /** The registry's state, at `globalThis[Symbol.for('use-prms.registry')]`. */
@@ -95,6 +102,61 @@ function sharedState(): RegistryState {
 const { live, catalogue, listeners } = sharedState()
 
 const idOf = (strategy: StrategyName, key: string): string => `${strategy}::${key}`
+
+/** Who registered a param: a library's `owner`, or `null` for the app (no `owner`). */
+export type ParamOwner = string | null
+
+/**
+ * A registry entry with its mount count per owner. `ownerRefs` is created lazily: an entry an older
+ * copy of use-prms created has none, and its `refs` count as its `owner`'s.
+ */
+type Entry = ParamRegistration & { ownerRefs?: Map<ParamOwner, number> }
+
+function addOwnerRef(entry: Entry, owner: ParamOwner, delta: 1 | -1): void {
+  // `refs` already includes this registration; the rest are the entry's own `owner`'s.
+  const refs = entry.ownerRefs ??= new Map([[entry.owner ?? null, entry.refs - delta]])
+  const n = (refs.get(owner) ?? 0) + delta
+  if (n > 0) refs.set(owner, n)
+  else refs.delete(owner)
+}
+
+function ownersOfEntry(entry: Entry): ParamOwner[] {
+  return entry.ownerRefs ? [...entry.ownerRefs.keys()] : [entry.owner ?? null]
+}
+
+/**
+ * Every owner registering URL key `key` (as a param's key or one of its alias keys), live hooks
+ * first, then `describeParams` entries; more than one is a conflict (they read and write one value).
+ */
+export function ownersOf(strategy: StrategyName, key: string): ParamOwner[] {
+  const owners = new Set<ParamOwner>()
+  for (const map of [live, catalogue]) {
+    for (const entry of map.values()) {
+      if (entry.strategy !== strategy || !entry.keys.includes(key)) continue
+      for (const o of ownersOfEntry(entry)) owners.add(o)
+    }
+  }
+  return [...owners]
+}
+
+/** `?key=` / `#key=` for messages. */
+const urlForm = (strategy: StrategyName, key: string) => `${strategy === 'hash' ? '#' : '?'}${key}=`
+const ownerName = (o: ParamOwner) => o ?? 'the app'
+
+/** Keys already warned about, so each conflict warns once per page. */
+const warned = new Set<string>()
+
+/** `console.warn` (once per key) when `keys` now have more than one owner. */
+function warnConflicts(strategy: StrategyName, keys: readonly string[]): void {
+  for (const key of keys) {
+    const id = idOf(strategy, key)
+    if (warned.has(id)) continue
+    const owners = ownersOf(strategy, key)
+    if (owners.length < 2) continue
+    warned.add(id)
+    console.warn(`[use-prms] ${urlForm(strategy, key)} is registered by ${owners.map(ownerName).join(' and ')}, which share its one value; give one of them another key`)
+  }
+}
 
 function notify(): void {
   for (const cb of listeners) cb()
@@ -127,11 +189,13 @@ function defaultEncodedOf(input: RegisterInput): Encoded {
  */
 export function registerParam(input: RegisterInput): () => void {
   const id = idOf(input.strategy, input.key)
-  const existing = live.get(id)
+  const owner = input.owner ?? null
+  const existing: Entry | undefined = live.get(id)
   if (existing) {
     existing.refs += 1
+    addOwnerRef(existing, owner, 1)
   } else {
-    live.set(id, {
+    const entry: Entry = {
       key: input.key,
       keys: input.keys ?? [input.key],
       strategy: input.strategy,
@@ -144,17 +208,22 @@ export function registerParam(input: RegisterInput): () => void {
       values: input.values,
       defaultEncoded: defaultEncodedOf(input),
       refs: 1,
-    })
+      ...(input.owner !== undefined && { owner: input.owner }),
+      ownerRefs: new Map([[owner, 1]]),
+    }
+    live.set(id, entry)
   }
+  warnConflicts(input.strategy, input.keys ?? [input.key])
   notify()
 
   let disposed = false
   return () => {
     if (disposed) return
     disposed = true
-    const entry = live.get(id)
+    const entry: Entry | undefined = live.get(id)
     if (!entry) return
     entry.refs -= 1
+    addOwnerRef(entry, owner, -1)
     if (entry.refs <= 0) live.delete(id)
     notify()
   }
@@ -166,21 +235,33 @@ export function registerParam(input: RegisterInput): () => void {
  * under any live registration of the same key (the live entry wins;
  * catalogue fills in metadata the hook didn't supply). Pass a `param`
  * for a dormant entry to still classify against the URL (a `MultiParam`
- * with `multi: true`).
+ * with `multi: true`). A library passes its `owner` to declare every key it
+ * may use, so a conflict with the app shows before both are mounted.
+ *
+ * The same key described twice (e.g. by two owners) ref-counts like
+ * {@link registerParam}: the first call's metadata is kept.
  *
  * Returns a disposer that removes the entries it added.
  */
 export function describeParams(
   // `any`: a `Param<number>` isn't a `Param<unknown>` (`encode` takes a `T`).
   entries: Record<string, ParamDescribe & { param?: Param<any> | MultiParam<any>; multi?: boolean }>,
-  opts: { strategy?: StrategyName } = {},
+  opts: { strategy?: StrategyName; owner?: string } = {},
 ): () => void {
   const strategy = opts.strategy ?? 'query'
+  const owner = opts.owner ?? null
   const ids: string[] = []
   for (const [key, meta] of Object.entries(entries)) {
     const id = idOf(strategy, key)
+    ids.push(id)
+    const existing: Entry | undefined = catalogue.get(id)
+    if (existing) {
+      existing.refs += 1
+      addOwnerRef(existing, owner, 1)
+      continue
+    }
     const param = (meta.param as Param<unknown> | undefined) ?? passthroughParam
-    catalogue.set(id, {
+    const entry: Entry = {
       key,
       keys: [key],
       strategy,
@@ -191,13 +272,26 @@ export function describeParams(
       examples: meta.examples,
       values: meta.values,
       defaultEncoded: meta.param ? defaultEncodedOf({ key, strategy, param, multi: meta.multi }) : undefined,
-      refs: 0,
-    })
-    ids.push(id)
+      // Counts `describeParams` calls; reflection reports a catalogue-only key with `refs: 0`.
+      refs: 1,
+      ...(opts.owner !== undefined && { owner: opts.owner }),
+      ownerRefs: new Map([[owner, 1]]),
+    }
+    catalogue.set(id, entry)
   }
+  warnConflicts(strategy, Object.keys(entries))
   notify()
+  let disposed = false
   return () => {
-    for (const id of ids) catalogue.delete(id)
+    if (disposed) return
+    disposed = true
+    for (const id of ids) {
+      const entry: Entry | undefined = catalogue.get(id)
+      if (!entry) continue
+      entry.refs -= 1
+      addOwnerRef(entry, owner, -1)
+      if (entry.refs <= 0) catalogue.delete(id)
+    }
     notify()
   }
 }
@@ -224,5 +318,6 @@ export function catalogueRegistrations(strategy?: StrategyName): ParamRegistrati
 export function __resetRegistry(): void {
   live.clear()
   catalogue.clear()
+  warned.clear()
   notify()
 }

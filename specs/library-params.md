@@ -43,3 +43,32 @@ file-tree's `?open=` lists file names: `?o=events.parquet,path-2013.parquet`. Na
 Async codecs don't seem needed for this: the data a decode needs is already on the page. (use-kbd's async endpoints differ: there the async call *is* the data source.)
 
 On file-tree's side, `open` goes through a generic string seam (`usePersistedState`), and its main entry doesn't import use-prms. So it would either get the pure helpers (`shortestSlugs(names, candidates)`, `resolveSlugs(slugs, candidates)`) from `use-prms/core` in its `url-state` adapter, or implement them itself. That's for file-tree to decide; the helpers and the param are generic.
+
+## Status
+
+### Done: 1.1 owners and 1.2 conflicts
+
+- `owner?: string` on `useUrlState` / `useUrlStates` / `useMultiUrlState(s)` (`UseUrlStateOptions`), on `useUrlAlias`'s input, and `describeParams(entries, { owner })`. Vue's composables don't register params, so they don't take it. `use-prms/sections` registers its key without an owner: the app picks that key.
+- The registry counts mounts per owner (`ParamOwner = string | null`, `null` for the app). `ParamReflection.owner` is a live hook's owner (even none), else the catalogue's.
+- `ParamReflection.conflicts?: { key, owners }[]` rather than one `conflict`, because an alias row claims several keys. A key's owners come from every live and catalogue entry claiming it, including alias keys. So the alias case in the review notes below is reported as a conflict.
+- The registry warns once per key per page, in every build rather than only in development: use-prms never checks `NODE_ENV`, and `useUrlAlias` already warns unconditionally. The warning reads `[use-prms] ?q= is registered by the app and file-tree, which share its one value; give one of them another key`.
+- `describeParams` of a key that is already described now keeps a reference count like live hooks: the first description is kept, and the entry stays until every caller disposes. Before, the later call replaced the earlier one, and the earlier call's disposer deleted the later call's entry. Reflection still reports catalogue-only rows with `refs: 0`.
+- The registry and reflection handle stay at `version: 1`, because the new fields are additions. An entry created by an older copy of use-prms has no per-owner counts; its `refs` count as its own `owner`'s.
+- Demo: the reflection panel shows each row's owner as a tag and each conflict below the key. A checkbox mounts a stand-in library (`owner: 'demo-lib'`) that has its own `?lv=` and a `?t=` that collides with the app's.
+
+### Pending: 1.3 renames, 2 `slugsParam`
+
+Not started; implement only if the user asks.
+
+## Review notes
+
+**Renames (1.3).** The suggested shape, if done: keys and encoded-value code maps per owner, set once at module scope and kept on `globalThis`, plus `urlKey(owner, key)`. Reading old key names would be opt-in. For: only use-prms sees every owner's keys, so only it can check a rename against them. Against: every hook needs owner-scoped key and param mapping, and only file-tree needs this today.
+
+**file-tree's `makeUrlPersistedState` alias default (`25a7ed0`).** With `aliases: true`, renaming a key away from an app key takes that app key. Example: the app has `?q=app-search` and renames file-tree's `q` to `fq`. `useUrlAlias` reads `?q=` as file-tree's old name, writes `?fq=app-search` and deletes `?q=`, so the app's `q` becomes undefined. A scratch test in use-prms confirmed it. file-tree was told.
+
+**`slugsParam` (2).**
+- The registry captures a hook's param at mount and re-registers only when the keys or strategy change. A slugs param rebuilt once the listing loads would leave reflection classifying with the empty-candidates param, so the registry would need to follow param identity. The hook's own decode does follow it, because its decode cache is keyed by codec.
+- A slug whose file is gone can silently resolve to a new match. If `p` meant `path-2013.parquet` and that file is replaced by `pipeline.yml`, `p` now means `pipeline.yml`. That's acceptable for expanded rows; document it.
+- "Ambiguous" isn't a `ParamDiagnostic` state. Have `resolveSlugs` return `{ names, unresolved: [{ slug, matches }] }` instead.
+- `stringsParam` splits on its delimiter with no escaping. Slugs must avoid the delimiter, and full names containing it need escaping.
+- Test case: `events.pq` beside `events.pqt` has no unique prefix, so it encodes as the full name, and decode's exact-match rule handles it.

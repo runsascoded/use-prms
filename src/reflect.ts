@@ -15,10 +15,19 @@ import {
   catalogueRegistrations,
   liveRegistrations,
   onRegistryChange,
+  ownersOf,
   strategyName,
+  type ParamOwner,
   type ParamRegistration,
   type StrategyName,
 } from './registry.js'
+
+/** A URL key more than one owner registers: they all read and write its one value. */
+export interface ParamConflict {
+  key: string
+  /** Every owner registering `key`; `null` is the app (a registration with no `owner`). */
+  owners: ParamOwner[]
+}
 
 /** A registered param plus its live classification against the current URL. */
 export interface ParamReflection extends ParamRegistration {
@@ -48,6 +57,11 @@ export interface ParamReflection extends ParamRegistration {
   defaultRaw?: string
   /** `values[defaultRaw]`: the default's label, when the param has one. */
   defaultLabel?: string
+  /**
+   * The param's URL keys that another owner also registers (live, or via `describeParams`).
+   * Absent when there are none.
+   */
+  conflicts?: ParamConflict[]
 }
 
 const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
@@ -130,6 +144,11 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
       defaultRaw = base.defaultEncoded ?? param.encodeExplicit?.(param.decode(undefined))
       if (values && defaultRaw !== undefined) defaultLabel = labelOf(values, defaultRaw)
     }
+    // A live hook's owner, even none (the app's), over the catalogue's.
+    const owner = L ? L.owner : C?.owner
+    const conflicts = keys
+      .map(k => ({ key: k, owners: ownersOf(strategy, k) }))
+      .filter(c => c.owners.length > 1)
 
     out.push({
       key,
@@ -144,6 +163,7 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
       values,
       defaultEncoded: base.defaultEncoded,
       refs: L?.refs ?? 0,
+      ...(owner !== undefined && { owner }),
       ...(isAlias && { liveKey }),
       state,
       ...(raw !== undefined && { raw }),
@@ -154,6 +174,7 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
       ...(valueLabels !== undefined && { valueLabels }),
       ...(defaultRaw !== undefined && { defaultRaw }),
       ...(defaultLabel !== undefined && { defaultLabel }),
+      ...(conflicts.length > 0 && { conflicts }),
     })
   }
   return out

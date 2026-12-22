@@ -549,6 +549,26 @@ a {
   color: var(--muted);
   font-size: 0.8rem;
 }
+.reflection-owner {
+  margin-left: 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  padding: 0.05rem 0.35rem;
+  border-radius: 3px;
+  color: #7c3aed;
+  background: rgba(139, 92, 246, 0.12);
+}
+.reflection-conflict {
+  display: block;
+  font-size: 0.75rem;
+  color: #dc2626;
+  white-space: nowrap;
+}
+.reflection-library-toggle {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-size: 0.9rem;
+}
 .reflection-labeled {
   text-decoration: underline dotted;
   text-underline-offset: 2px;

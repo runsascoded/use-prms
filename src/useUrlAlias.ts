@@ -69,6 +69,11 @@ export interface AliasInput<T> {
    * entry keyed by the canonical key, claiming every key in `keys`.
    */
   describe?: ParamDescribe
+  /**
+   * The library this value belongs to (see `UseUrlStateOptions.owner`). Every key in `keys`
+   * counts as the owner's, so an alias key the app also uses is reported as a conflict.
+   */
+  owner?: string
 }
 
 const snapshotCache = new WeakMap<LocationStrategy, {
@@ -149,6 +154,7 @@ export function useUrlAlias<T>(
   const keysSig = keys.join('\0')
   useEffect(() => {
     return registerParam({
+      owner: input.owner,
       key: canonicalKey,
       keys: [...keys],
       strategy: sName,
@@ -160,7 +166,7 @@ export function useUrlAlias<T>(
       values: regRef.current.describe?.values,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sName, canonicalKey, keysSig])
+  }, [sName, canonicalKey, keysSig, input.owner])
 
   const urlParams = useSyncExternalStore(
     (cb) => strategy.subscribe(cb),

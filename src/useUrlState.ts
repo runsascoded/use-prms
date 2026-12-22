@@ -63,6 +63,13 @@ export interface UseUrlStateOptions {
    * doesn't affect encoding.
    */
   describe?: ParamDescribe
+
+  /**
+   * The library this param belongs to, e.g. `'file-tree'`. Leave unset for the app's own params.
+   * Reflection reports it, and the same key registered by two owners is a conflict: reflection
+   * lists it in `conflicts`, and the registry warns once.
+   */
+  owner?: string
 }
 
 /**
@@ -107,13 +114,14 @@ interface RegSpec {
  * strategy changes (not when a factory param gets a fresh identity each
  * render).
  */
-function useParamRegistrations(strategy: LocationStrategy, specs: RegSpec[]): void {
+function useParamRegistrations(strategy: LocationStrategy, specs: RegSpec[], owner: string | undefined): void {
   const sName = strategyName(strategy)
   const specsRef = useRef(specs)
   specsRef.current = specs
   const sig = specs.map(s => s.key).join('\0')
   useEffect(() => {
     const disposers = specsRef.current.map(s => registerParam({
+      owner,
       key: s.key,
       keys: s.keys,
       strategy: sName,
@@ -126,7 +134,7 @@ function useParamRegistrations(strategy: LocationStrategy, specs: RegSpec[]): vo
       values: s.describe?.values,
     }))
     return () => { for (const d of disposers) d() }
-  }, [sName, sig])
+  }, [sName, sig, owner])
 }
 
 /**
@@ -213,7 +221,7 @@ export function useUrlState<T>(
   const strategy = getDefaultStrategy()
 
   // Advertise this param to the reflection registry
-  useParamRegistrations(strategy, [{ key, param, describe: opts.describe }])
+  useParamRegistrations(strategy, [{ key, param, describe: opts.describe }], opts.owner)
 
   const codec = useMemo(() => toMultiCodec(param), [param])
   const codecs = useMemo(() => ({ [key]: codec }) as Record<string, MultiCodec<unknown>>, [key, codec])
@@ -287,6 +295,7 @@ export function useUrlStates<P extends Record<string, Param<any>>>(
   useParamRegistrations(
     strategy,
     Object.entries(params).map(([key, param]) => ({ key, param, describe: opts.describe?.[key] })),
+    opts.owner,
   )
 
   const codecs = useMemo(
@@ -359,7 +368,7 @@ export function useMultiUrlState<T>(
   const strategy = getDefaultStrategy()
 
   // Advertise this multi-value param to the reflection registry
-  useParamRegistrations(strategy, [{ key, param, multi: true, describe: opts.describe }])
+  useParamRegistrations(strategy, [{ key, param, multi: true, describe: opts.describe }], opts.owner)
 
   // A MultiParam already is a MultiCodec.
   const codecs = useMemo(
@@ -416,6 +425,7 @@ export function useMultiUrlStates<P extends Record<string, MultiParam<any>>>(
   useParamRegistrations(
     strategy,
     Object.keys(params).map(key => ({ key, param: params[key], multi: true })),
+    opts.owner,
   )
 
   const codecs = useMemo(

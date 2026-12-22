@@ -14,8 +14,10 @@ import {
   queryStrategy,
   hashStrategy,
   type Param,
+  type ParamOwner,
   type ParamReflection,
-  type useUrlState,
+  stringParam,
+  useUrlState,
 } from 'use-prms'
 import { FloatDemo } from './FloatDemo'
 import { MapDemo } from './MapDemo'
@@ -1100,6 +1102,18 @@ const PARAM_DOCS: Record<string, { label: string; description: string }> = {
 
 const SECTION_DOC = { label: 'Section', description: 'The section in view, written by the section spy (use-prms/sections).' }
 
+/**
+ * A stand-in for a library mounted in the app (say, a file browser) that keeps its own state in
+ * the URL, under its `owner`. Its `?t=` (a table name) collides with the app's theme.
+ */
+function DemoLibrary() {
+  useUrlState('t', stringParam(), { owner: 'demo-lib', describe: { label: 'Table' } })
+  useUrlState('lv', stringParam('list'), { owner: 'demo-lib', describe: { label: 'Layout', description: "The library's own param." } })
+  return null
+}
+
+const ownerName = (o: ParamOwner) => o ?? 'app'
+
 /** A row's state as the panel shows it: a default written out (stale, normalizing to nothing) is "redundant". */
 function stateOf(row: ParamReflection): ParamReflection['state'] | 'redundant' {
   return row.state === 'stale' && row.atDefault ? 'redundant' : row.state
@@ -1125,6 +1139,7 @@ function ReflectionPanel({ mode, onHoverKey }: {
   onHoverKey: (keys: string[] | null) => void
 }) {
   const { params, unknown } = useParamReflection({ strategy: mode })
+  const [library, setLibrary] = useState(false)
   const strategy = mode === 'hash' ? hashStrategy : queryStrategy
   const sorted = [...params].sort((a, b) => a.key.localeCompare(b.key))
 
@@ -1145,6 +1160,11 @@ function ReflectionPanel({ mode, onHoverKey }: {
         or malformed (unreadable, so the default). Built entirely from the public
         reflection API.
       </p>
+      <label className="reflection-library-toggle">
+        <input type="checkbox" checked={library} onChange={e => setLibrary(e.target.checked)} />
+        {' '}Mount a library (<code>owner: 'demo-lib'</code>) whose <code>t</code> collides with the app's
+      </label>
+      {library && <DemoLibrary />}
       <table className="reflection-table">
         <thead>
           <tr><th>Param</th><th>Key</th><th>Value</th><th>State</th><th></th></tr>
@@ -1157,12 +1177,22 @@ function ReflectionPanel({ mode, onHoverKey }: {
               onMouseLeave={() => onHoverKey(null)}
             >
               <td>
-                <span className="reflection-label">{row.label ?? row.key}</span>
+                <span className="reflection-label">
+                  {row.label ?? row.key}
+                  {row.owner !== undefined && <span className="reflection-owner">{row.owner}</span>}
+                </span>
                 {typeof row.description === 'string' && (
                   <span className="reflection-desc">{row.description}</span>
                 )}
               </td>
-              <td><code>{row.liveKey ?? row.key}</code></td>
+              <td>
+                <code>{row.liveKey ?? row.key}</code>
+                {row.conflicts?.map(c => (
+                  <span key={c.key} className="reflection-conflict">
+                    {c.owners.map(ownerName).join(' + ')} share <code>{c.key}</code>
+                  </span>
+                ))}
+              </td>
               <td className={row.atDefault ? 'reflection-default' : ''}>
                 {/* The value's label (`describe.values`) in a tooltip: inline, it would
                     resize the column as the spy writes `?s=`, reflowing the page. */}

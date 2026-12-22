@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import {
   __resetRegistry,
@@ -9,7 +9,11 @@ import {
   describeParams,
   multiStringParam,
   stringParam,
+  intParam,
   onReflectionChange,
+  registerParam,
+  useUrlAlias,
+  useUrlStates,
   reflectParams,
   reflectUnknown,
   REFLECTION_HANDLE_KEY,
@@ -151,5 +155,107 @@ describe('an absent param\'s default as a URL value', () => {
     renderHook(() => useUrlState('n', { encode: (v: number) => String(v), decode: (e?: string) => Number(e ?? 7) }))
     renderHook(() => useUrlState('q', stringParam()))
     expect([rowFor('n').defaultRaw, rowFor('q').defaultRaw]).toEqual(['7', undefined])
+  })
+})
+
+describe('owners and conflicts', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+  /** Each row's key, owner and conflicts, sorted by key. */
+  const owners = () => reflectParams()
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map(r => [r.key, r.owner, r.conflicts])
+  const warnings = () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    return () => warn.mock.calls.map(c => c[0])
+  }
+  const qMessage = '[use-prms] ?q= is registered by the app and file-tree, which share its one value; give one of them another key'
+
+  it('a hook reports its `owner`; the app\'s own params have none', () => {
+    renderHook(() => useUrlState('v', stringParam(), { owner: 'file-tree' }))
+    renderHook(() => useUrlStates({ pg: intParam(1), sort: stringParam() }, { owner: 'file-tree' }))
+    renderHook(() => useUrlState('c', intParam(0)))
+    expect(owners()).toEqual([
+      ['c', undefined, undefined],
+      ['pg', 'file-tree', undefined],
+      ['sort', 'file-tree', undefined],
+      ['v', 'file-tree', undefined],
+    ])
+  })
+
+  it('the app and a library on one key conflict, and warn once', () => {
+    const calls = warnings()
+    renderHook(() => useUrlState('q', stringParam()))
+    const lib = renderHook(() => useUrlState('q', stringParam(), { owner: 'file-tree' }))
+    renderHook(() => useUrlState('q', stringParam(), { owner: 'file-tree' }))
+    expect(owners()).toEqual([['q', undefined, [{ key: 'q', owners: [null, 'file-tree'] }]]])
+    expect(calls()).toEqual([qMessage])
+    lib.unmount()
+    expect(owners()).toEqual([['q', undefined, [{ key: 'q', owners: [null, 'file-tree'] }]]])
+  })
+
+  it('the conflict ends when one owner\'s last hook unmounts', () => {
+    warnings()
+    renderHook(() => useUrlState('q', stringParam()))
+    const lib = renderHook(() => useUrlState('q', stringParam(), { owner: 'file-tree' }))
+    lib.unmount()
+    expect(owners()).toEqual([['q', undefined, undefined]])
+  })
+
+  it('one owner registering a key from several components, with different params, is no conflict', () => {
+    const calls = warnings()
+    renderHook(() => useUrlState('view', stringParam('list'), { owner: 'file-tree' }))
+    renderHook(() => useUrlState('view', stringParam('table'), { owner: 'file-tree' }))
+    expect([owners(), calls()]).toEqual([[['view', 'file-tree', undefined]], []])
+  })
+
+  it("an alias key counts as the alias's owner's", () => {
+    const calls = warnings()
+    window.history.replaceState({}, '', '/?q=app-search')
+    renderHook(() => useUrlState('q', stringParam()))
+    renderHook(() => useUrlAlias<string>({
+      keys: ['fq', 'q'],
+      params: { fq: stringParam(), q: stringParam() },
+      merge: v => v.fq ?? v.q,
+      canonicalizeOnMount: false,
+      owner: 'file-tree',
+    }))
+    expect(owners()).toEqual([
+      ['fq', 'file-tree', [{ key: 'q', owners: [null, 'file-tree'] }]],
+      ['q', undefined, [{ key: 'q', owners: [null, 'file-tree'] }]],
+    ])
+    expect(calls()).toEqual([qMessage])
+  })
+
+  it("a library's `describeParams` catalogue conflicts with the app's hook before the library mounts", () => {
+    const calls = warnings()
+    const dispose = describeParams({ q: { label: 'Filter' }, view: { label: 'View' } }, { owner: 'file-tree' })
+    renderHook(() => useUrlState('q', stringParam()))
+    expect(owners()).toEqual([
+      ['q', undefined, [{ key: 'q', owners: [null, 'file-tree'] }]],
+      ['view', 'file-tree', undefined],
+    ])
+    expect(calls()).toEqual([qMessage])
+    dispose()
+    expect(owners()).toEqual([['q', undefined, undefined]])
+  })
+
+  it('a key two owners describe keeps the first description, until both dispose', () => {
+    const calls = warnings()
+    const a = describeParams({ t: { label: 'Theme' } })
+    const b = describeParams({ t: { label: 'Table' } }, { owner: 'file-tree' })
+    expect([rowFor('t').label, rowFor('t').refs, rowFor('t').conflicts]).toEqual(['Theme', 0, [{ key: 't', owners: [null, 'file-tree'] }]])
+    a()
+    expect([rowFor('t').label, rowFor('t').conflicts]).toEqual(['Theme', undefined])
+    b()
+    expect(reflectParams()).toEqual([])
+    expect(calls()).toEqual(['[use-prms] ?t= is registered by the app and file-tree, which share its one value; give one of them another key'])
+  })
+
+  it('names hash keys with `#`, and query and hash keys are separate', () => {
+    const calls = warnings()
+    registerParam({ key: 'q', strategy: 'hash', param: stringParam() as Param<unknown> })
+    registerParam({ key: 'q', strategy: 'query', param: stringParam() as Param<unknown>, owner: 'file-tree' })
+    registerParam({ key: 'q', strategy: 'hash', param: stringParam() as Param<unknown>, owner: 'b' })
+    expect(calls()).toEqual(['[use-prms] #q= is registered by the app and b, which share its one value; give one of them another key'])
   })
 })

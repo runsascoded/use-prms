@@ -734,6 +734,8 @@ const { params, unknown } = useParamReflection()
 
 Each `ParamReflection` carries the param's live classification (`absent` / `canonical` / `stale` / `malformed`, the same axis as `classifyParam`), its decoded `value`, the `raw` URL value, the `canonical` form it would normalize to, and `atDefault` (whether `value` is the default). So a row tells apart a default that's absent (`absent`), written out (`stale` with no `canonical`: redundant), or fallen back to from an unreadable value (`malformed`). `defaultRaw` is the default's URL form (via `encodeExplicit`), and `defaultLabel` its `values` label, so an absent row can show `default: 1h · Peak hour`. For a whole-app catalogue of keys — including ones not currently mounted (they reflect with `refs: 0`) — register metadata once with `describeParams({ c: { label: 'Count', param: intParam(0) } })`; a live hook of the same key merges over it (the hook wins, the catalogue fills gaps). With `describe.values`, a row also has the URL value's `valueLabel` (`valueLabels` for a multi param, one per value). The section spy registers its own param (in param mode), labeled "Section", with each section's title as its value label. See the [demo](https://prms.rbw.sh/#section-reflection) for a panel built entirely from this API.
 
+**Libraries' params.** A library that keeps its own state in the URL passes `owner` to its hooks (`useUrlState('view', param, { owner: 'file-tree' })`, likewise `useUrlStates`, the multi hooks, `useUrlAlias`, and `describeParams(entries, { owner })`). Reflection reports each row's `owner` (absent for the app's own params), so a host can group by it. One key registered by two owners (the app counts as one, `null`) is a conflict: they read and write one value. The row's `conflicts` lists each such key with its owners (`[{ key: 'q', owners: [null, 'file-tree'] }]`), and the registry warns once per key. An alias's keys all count as its owner's, so a library reading an old key name the app uses is caught too. A library can `describeParams` every key it may use, under its `owner`, to surface conflicts before its components mount. One owner registering a key from several components is fine.
+
 **For toolkits.** Loading use-prms publishes a `ReflectionHandle` at `globalThis[Symbol.for('use-prms.reflection')]`: `{ version: 1, reflectParams, reflectUnknown, onReflectionChange }`. A toolkit (e.g. a command palette's "URL parameters" view) can read an app's params through it without depending on use-prms. Every copy of use-prms in a page shares one registry, kept on `globalThis` too: each entry point (`use-prms`, `use-prms/sections`, …) bundles its own copy, and an app can end up with two versions. The first copy's handle stays, and sees every copy's params. Pass `strategy` (`'query'` and/or `'hash'`) when calling it: its default is the publishing copy's, which may not be the app's.
 
 ## Section Spy <a id="sections"></a>
@@ -837,6 +839,8 @@ React hook for managing a single URL parameter.
   - `push?`: Use pushState (true) or replaceState (false, default)
   - `debounce?`: Debounce URL writes in ms (state updates immediately)
   - `onDiagnostic?`: Callback fired with a `ParamDiagnostic` whenever the URL value changes shape (state + raw)
+  - `describe?`: Human copy for [reflection](#reflection)
+  - `owner?`: The library this param belongs to, for [reflection and conflict reporting](#reflection); unset for the app's own
 - Returns: `[value: T, setValue: (value: T) => void, diagnostic: ParamDiagnostic]`
 
 ### `useUrlStates<P>(params, options?)`

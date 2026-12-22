@@ -461,6 +461,26 @@ test.describe('URL reflection panel', () => {
     await expect(page).toHaveURL('/?rg=nj')
   })
 
+  test("a library's params carry its owner, and a key it shares with the app is a conflict", async ({ page }) => {
+    await page.goto('/?t=dark&lv=tree')
+    const row = (key: string) => page.locator('.reflection-table tbody tr', { has: page.locator('td:nth-child(2) > code', { hasText: new RegExp(`^${key}$`) }) })
+    const unknown = page.locator('.reflection-unknown')
+    await expect(unknown).toHaveText('Not recognized: lv=tree')
+    await expect(row('t').locator('.reflection-conflict')).toHaveCount(0)
+
+    const toggle = page.getByRole('checkbox', { name: /Mount a library/ })
+    await toggle.dispatchEvent('click')
+    await expect(row('lv').locator('.reflection-label')).toHaveText('Layoutdemo-lib')
+    await expect.poll(async () => (await row('lv').locator('td').allInnerTexts()).slice(2).map(t => t.trim())).toEqual(['tree', 'canonical', ''])
+    await expect(row('t').locator('.reflection-owner')).toHaveCount(0)
+    await expect(row('t').locator('.reflection-conflict')).toHaveText('app + demo-lib share t')
+    await expect(unknown).toHaveCount(0)
+
+    await toggle.dispatchEvent('click')
+    await expect(row('t').locator('.reflection-conflict')).toHaveCount(0)
+    await expect(unknown).toHaveText('Not recognized: lv=tree')
+  })
+
   test("the section param is registered by the spy, its value labeled with the section's title", async ({ page }) => {
     // The spy is off (see the top `beforeEach`): it still registers `s`, but
     // scrolling to the panel doesn't rewrite it.
