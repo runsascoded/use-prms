@@ -27,15 +27,22 @@ export interface ParamReflection extends ParamRegistration {
   state: 'absent' | 'canonical' | 'stale' | 'malformed'
   /** What the URL has (joined, for multi-value). */
   raw?: string
-  /** What it would normalize to, when `stale`/`malformed`. */
+  /** What it would normalize to, when `stale`/`malformed` (none: the key would be removed). */
   canonical?: string
   /** The decoded value. */
   value: unknown
+  /**
+   * Whether `value` is the param's default: absent, fallen back to (`malformed`), or written out explicitly
+   * (`stale` with no `canonical`: a redundant default, which normalizing removes).
+   */
+  atDefault: boolean
   /** `values[raw]`: the label of the URL's value, when the param has one. */
   valueLabel?: string
   /** For a multi param with `values`: each URL value's label (`undefined` where it has none). */
   valueLabels?: (string | undefined)[]
 }
+
+const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
 
 /** A URL key nothing registered, with its raw value. */
 export interface UnknownParam {
@@ -87,6 +94,7 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
     let raw: string | undefined
     let canonical: string | undefined
     let value: unknown
+    let atDefault: boolean
     const values = L?.values ?? C?.values
     let valueLabel: string | undefined
     let valueLabels: (string | undefined)[] | undefined
@@ -94,14 +102,17 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
     if (base.multi) {
       const arr = urlParams[liveKey] ?? []
       raw = arr.length ? arr.join(',') : undefined
-      value = (decodeParam.decode as unknown as (e: string[]) => unknown)(arr)
+      const multi = decodeParam as unknown as { decode: (e: string[]) => unknown; encode: (v: unknown) => string[] }
+      value = multi.decode(arr)
       state = arr.length ? 'canonical' : 'absent'
+      atDefault = sameStrings(multi.encode(value), multi.encode(multi.decode([])))
       if (values && arr.length) valueLabels = arr.map(v => labelOf(values, v))
     } else {
       const enc = urlParams[liveKey]?.[0]
       const c = classifyParam(decodeParam, enc)
       state = c.state
       value = decodeParam.decode(enc)
+      atDefault = decodeParam.encode(value) === decodeParam.encode(decodeParam.decode(undefined))
       if (c.state !== 'absent') raw = c.raw
       if (values && enc !== undefined) valueLabel = labelOf(values, enc)
       if (c.state === 'stale' || c.state === 'malformed') canonical = c.canonical
@@ -125,6 +136,7 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
       ...(raw !== undefined && { raw }),
       ...(canonical !== undefined && { canonical }),
       value,
+      atDefault,
       ...(valueLabel !== undefined && { valueLabel }),
       ...(valueLabels !== undefined && { valueLabels }),
     })

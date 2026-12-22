@@ -421,6 +421,22 @@ test.describe('Debounce value stability', () => {
 })
 
 test.describe('URL reflection panel', () => {
+  test('a default written out is "redundant", an unreadable value "malformed", each with its fix', async ({ page }) => {
+    await page.goto('/?c=0&t=blue&rg=jn')
+    const row = (key: string) => page.locator('.reflection-table tbody tr', { has: page.locator('td:nth-child(2) code', { hasText: new RegExp(`^${key}$`) }) })
+    const cells = async (key: string) => (await row(key).locator('td').allInnerTexts()).slice(2).map(t => t.trim())
+    await expect.poll(() => cells('c')).toEqual(['0 default', 'redundant', 'remove c=0'])
+    await expect.poll(() => cells('t')).toEqual(['light default', 'malformed', 'reset (drop blue)'])
+    await expect.poll(() => cells('rg')).toEqual(['[NYC, JC]', 'stale', 'normalize → nj'])
+
+    await row('c').getByRole('button').dispatchEvent('click')
+    await expect(page).toHaveURL('/?t=blue&rg=jn')
+    await row('t').getByRole('button').dispatchEvent('click')
+    await expect(page).toHaveURL('/?rg=jn')
+    await row('rg').getByRole('button').dispatchEvent('click')
+    await expect(page).toHaveURL('/?rg=nj')
+  })
+
   test("the section param is registered by the spy, its value labeled with the section's title", async ({ page }) => {
     // The spy is off (see the top `beforeEach`): it still registers `s`, but
     // scrolling to the panel doesn't rewrite it.

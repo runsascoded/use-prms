@@ -96,3 +96,30 @@ describe('value labels', () => {
     dispose()
   })
 })
+
+describe('defaults', () => {
+  it('`atDefault`, and a default written out (stale, no `canonical`) vs a malformed value', () => {
+    renderHook(() => useUrlState('p', plots, { describe: { values: PLOT_LABELS } }))
+    const row = () => {
+      const { state, raw, canonical, value, atDefault, valueLabel } = rowFor('p')
+      return { state, raw, canonical, value, atDefault, valueLabel }
+    }
+    expect(row()).toEqual({ state: 'absent', raw: undefined, canonical: undefined, value: 'flows', atDefault: true, valueLabel: undefined })
+
+    window.history.replaceState({}, '', '/?p=f')
+    expect(row()).toEqual({ state: 'stale', raw: 'f', canonical: undefined, value: 'flows', atDefault: true, valueLabel: 'NYC-wide CBD flows' })
+
+    window.history.replaceState({}, '', '/?p=x')
+    expect(row()).toEqual({ state: 'malformed', raw: 'x', canonical: undefined, value: 'flows', atDefault: true, valueLabel: undefined })
+
+    window.history.replaceState({}, '', '/?p=h')
+    expect(row()).toEqual({ state: 'canonical', raw: 'h', canonical: undefined, value: 'hourly', atDefault: false, valueLabel: 'Persons entering by hour' })
+  })
+
+  it('a multi param is at its default with no values', () => {
+    renderHook(() => useMultiUrlState('tag', multiStringParam()))
+    expect(rowFor('tag').atDefault).toBe(true)
+    window.history.replaceState({}, '', '/?tag=a')
+    expect(rowFor('tag').atDefault).toBe(false)
+  })
+})

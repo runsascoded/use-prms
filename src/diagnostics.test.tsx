@@ -12,6 +12,14 @@ import {
   intParam,
   stringParam,
   llzParam,
+  enumParam,
+  codeParam,
+  codesParam,
+  floatParam,
+  paginationParam,
+  flagPackParam,
+  type Param,
+  type ParamDiagnostic,
 } from './index.js'
 
 beforeEach(() => {
@@ -72,6 +80,48 @@ describe('classifyParam', () => {
         canonical: undefined,
       })
     })
+  })
+})
+
+describe('classifyParam: a default written out vs a malformed value', () => {
+  const custom: Param<number> = {
+    encode: v => (v === 0 ? undefined : String(v)),
+    decode: e => (e === undefined || isNaN(Number(e)) ? 0 : Number(e)),
+  }
+  const cases: [string, string, Param<any>, ParamDiagnostic][] = [
+    ['intParam(0)', '0', intParam(0), { state: 'stale', raw: '0', canonical: undefined }],
+    ['intParam(0)', '007', intParam(0), { state: 'stale', raw: '007', canonical: '7' }],
+    ['intParam(0)', 'x', intParam(0), { state: 'malformed', raw: 'x', canonical: undefined }],
+    ['intParam(0)', '', intParam(0), { state: 'malformed', raw: '', canonical: undefined }],
+    ["stringParam('a')", 'a', stringParam('a'), { state: 'stale', raw: 'a', canonical: undefined }],
+    ["enumParam('light')", 'light', enumParam('light', ['light', 'dark']), { state: 'stale', raw: 'light', canonical: undefined }],
+    ["enumParam('light')", 'blue', enumParam('light', ['light', 'dark']), { state: 'malformed', raw: 'blue', canonical: undefined }],
+    ["codeParam('Rides')", 'r', codeParam('Rides', { Rides: 'r', Minutes: 'm' }), { state: 'stale', raw: 'r', canonical: undefined }],
+    ["codeParam('Rides')", 'x', codeParam('Rides', { Rides: 'r', Minutes: 'm' }), { state: 'malformed', raw: 'x', canonical: undefined }],
+    ['codesParam', 'ba', codesParam(['a', 'b'], { a: 'a', b: 'b' }), { state: 'stale', raw: 'ba', canonical: undefined }],
+    ['codesParam', 'x', codesParam(['a', 'b'], { a: 'a', b: 'b' }), { state: 'malformed', raw: 'x', canonical: undefined }],
+    ['codesParam', 'xa', codesParam(['a', 'b'], { a: 'a', b: 'b' }), { state: 'stale', raw: 'xa', canonical: 'a' }],
+    ['codesParam', '', codesParam(['a', 'b'], { a: 'a', b: 'b' }), { state: 'canonical', raw: '' }],
+    ['flagPackParam', '', flagPackParam({ Z: false, H: true }), { state: 'stale', raw: '', canonical: undefined }],
+    ['flagPackParam', 'q', flagPackParam({ Z: false, H: true }), { state: 'malformed', raw: 'q', canonical: undefined }],
+    ['flagPackParam', 'HZ', flagPackParam({ Z: false, H: true }), { state: 'stale', raw: 'HZ', canonical: 'ZH' }],
+    ["floatParam(1, 'string')", '1.0', floatParam({ default: 1, encoding: 'string' }), { state: 'stale', raw: '1.0', canonical: undefined }],
+    ["floatParam(1, 'string')", 'abc', floatParam({ default: 1, encoding: 'string' }), { state: 'malformed', raw: 'abc', canonical: undefined }],
+    ['floatParam(1)', floatParam(0).encode(1)!, floatParam(1), { state: 'stale', raw: floatParam(0).encode(1)!, canonical: undefined }],
+    ['floatParam(1)', '!!', floatParam(1), { state: 'malformed', raw: '!!', canonical: undefined }],
+    ['paginationParam(20)', '0', paginationParam(20), { state: 'stale', raw: '0', canonical: undefined }],
+    ['paginationParam(20)', '0 20', paginationParam(20), { state: 'stale', raw: '0 20', canonical: undefined }],
+    ['paginationParam(20)', 'abc', paginationParam(20), { state: 'malformed', raw: 'abc', canonical: undefined }],
+    // Without `accepts`, any value that decodes to the default counts as malformed.
+    ['custom, no accepts', '0', custom, { state: 'malformed', raw: '0', canonical: undefined }],
+    ['custom, no accepts', 'x', custom, { state: 'malformed', raw: 'x', canonical: undefined }],
+  ]
+  it.each(cases)('%s, %j', (_name, raw, param, expected) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(classifyParam(param, raw)).toEqual(expected)
+    // Not accepted ⇒ the value fell back to the default.
+    if (param.accepts && !param.accepts(raw)) expect(param.decode(raw)).toEqual(param.decode(undefined))
+    warn.mockRestore()
   })
 })
 

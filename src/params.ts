@@ -3,6 +3,9 @@
  */
 
 import type { Encoded, Param } from './index.js'
+import { parseOr } from './parse.js'
+
+const always = () => true
 
 /**
  * Optional string parameter.
@@ -14,6 +17,7 @@ export function stringParam(init?: string): Param<string | undefined> {
   return {
     encode: (value) => value === init ? undefined : value,
     decode: (encoded) => encoded === undefined ? init : encoded,
+    accepts: always,
   }
 }
 
@@ -25,6 +29,7 @@ export function defStringParam(init: string): Param<string> {
   return {
     encode: (value) => value === init ? undefined : value,
     decode: (encoded) => encoded ?? init,
+    accepts: always,
   }
 }
 
@@ -36,6 +41,7 @@ export function defStringParam(init: string): Param<string> {
 export const boolParam: Param<boolean> = {
   encode: (value) => value ? '' : undefined,
   decode: (encoded) => encoded !== undefined,
+  accepts: always,
 }
 
 /**
@@ -45,11 +51,10 @@ export const boolParam: Param<boolean> = {
 export function intParam(init: number): Param<number> {
   return {
     encode: (value) => value === init ? undefined : value.toString(),
-    decode: (encoded) => {
-      if (encoded === undefined || encoded === '') return init
-      const parsed = parseInt(encoded, 10)
-      return isNaN(parsed) ? init : parsed
-    },
+    ...parseOr(init, raw => {
+      const parsed = parseInt(raw, 10)
+      return isNaN(parsed) ? undefined : parsed
+    }),
   }
 }
 
@@ -94,6 +99,7 @@ export function enumParam<T extends string>(
       }
       return encoded as T
     },
+    accepts: (encoded) => validSet.has(encoded as T),
   }
 }
 
@@ -119,6 +125,7 @@ export function stringsParam(
       if (encoded === '') return []
       return encoded.split(delimiter)
     },
+    accepts: always,
   }
 }
 
@@ -141,6 +148,7 @@ export function numberArrayParam(init: number[] = []): Param<number[]> {
       if (encoded === '') return []
       return encoded.split(',').map(v => parseFloat(v))
     },
+    accepts: always,
   }
 }
 
@@ -181,6 +189,12 @@ export function paginationParam(
         pageSize = defaultPageSize
       }
       return { offset, pageSize }
+    },
+    // Accepted when either part parses (the other may fall back).
+    accepts: (encoded) => {
+      const [offset, pageSize] = encoded.split(' ')
+      const pageSizeOk = !!pageSize && !isNaN(parseInt(pageSize, 10)) && (!validPageSizes || validPageSizes.includes(parseInt(pageSize, 10)))
+      return !isNaN(parseInt(offset, 10)) || pageSizeOk
     },
   }
 }
@@ -227,6 +241,7 @@ export function codeParam<T extends string>(
       if (encoded === undefined) return init
       return codeToValue.get(encoded) ?? init
     },
+    accepts: (encoded) => codeToValue.has(encoded),
   }
 }
 
@@ -291,6 +306,17 @@ export function codesParam<T extends string>(
     groupMembers.set(code, canonical(members))
   }
 
+  /** A non-empty value's selection; `undefined` when it has no known code. */
+  const parsed = (encoded: string): T[] | undefined => {
+    const codes = separator ? encoded.split(separator) : encoded.split('')
+    const known = codes.filter(c => codeToValue.has(c) || groupMembers.has(c))
+    if (!known.length) return undefined
+    return canonical(known.flatMap(c => {
+      const v = codeToValue.get(c)
+      return v !== undefined ? [v] : groupMembers.get(c)!
+    }))
+  }
+
   const dfltSet = new Set(dflt)
   const isDefault = (values: readonly T[]) => {
     const set = new Set(values)
@@ -318,12 +344,9 @@ export function codesParam<T extends string>(
     decode: (encoded) => {
       if (encoded === undefined) return canonical(dflt)
       if (encoded === '') return []
-      const codes = separator ? encoded.split(separator) : encoded.split('')
-      return canonical(codes.flatMap(c => {
-        const v = codeToValue.get(c)
-        if (v !== undefined) return [v]
-        return groupMembers.get(c) ?? []
-      }))
+      // Unknown codes are dropped; a value with no known code falls back to the default.
+      return parsed(encoded) ?? canonical(dflt)
     },
+    accepts: (encoded) => encoded === '' || parsed(encoded) !== undefined,
   }
 }

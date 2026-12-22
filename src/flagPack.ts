@@ -63,27 +63,38 @@ export function flagPackParam<S extends FlagPackSpec>(
       return parts.join('')
     },
     decode(encoded: string | undefined): FlagPackValues<S> {
-      const out = { ...defaults }
-      if (!encoded) return out
-      // Greedy longest-match scan so multi-char letters compose cleanly.
-      // (Even though spec letters are typically single-char, declared keys
-      // may differ in length — match the longest known prefix first.)
-      const sortedByLen = [...orderedKeys].sort((a, b) => b.length - a.length)
-      let i = 0
-      while (i < encoded.length) {
-        let matched: string | null = null
-        for (const k of sortedByLen) {
-          if (encoded.startsWith(k, i)) { matched = k; break }
-        }
-        if (matched && known.has(matched)) {
-          out[matched as keyof S] = (!spec[matched]) as FlagPackValues<S>[keyof S]
-          i += matched.length
-        } else {
-          // Unknown letter: skip one char, leave diagnostics to inspectUrl.
-          i += 1
-        }
-      }
-      return out
+      return scan(encoded).out
     },
+    // An empty pack is the defaults written out; a non-empty one needs a known letter.
+    accepts(encoded: string): boolean {
+      return encoded === '' || scan(encoded).matched
+    },
+  }
+
+  /** Decode, noting whether any known letter matched. */
+  function scan(encoded: string | undefined): { out: FlagPackValues<S>; matched: boolean } {
+    const out = { ...defaults }
+    let any = false
+    if (!encoded) return { out, matched: false }
+    // Greedy longest-match scan so multi-char letters compose cleanly.
+    // (Even though spec letters are typically single-char, declared keys
+    // may differ in length — match the longest known prefix first.)
+    const sortedByLen = [...orderedKeys].sort((a, b) => b.length - a.length)
+    let i = 0
+    while (i < encoded.length) {
+      let matched: string | null = null
+      for (const k of sortedByLen) {
+        if (encoded.startsWith(k, i)) { matched = k; break }
+      }
+      if (matched && known.has(matched)) {
+        out[matched as keyof S] = (!spec[matched]) as FlagPackValues<S>[keyof S]
+        i += matched.length
+        any = true
+      } else {
+        // Unknown letter: skip one char, leave diagnostics to inspectUrl.
+        i += 1
+      }
+    }
+    return { out, matched: any }
   }
 }

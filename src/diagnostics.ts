@@ -15,8 +15,9 @@ import { getDefaultStrategy } from './strategies.js'
  *
  * - `absent`: key not present in URL
  * - `canonical`: URL value round-trips identically (encode(decode(raw)) === raw)
- * - `stale`: URL parses cleanly but is in a non-canonical format — re-emitting would change the URL
- * - `malformed`: URL value is garbage — decode produced the default and re-encode differs from raw
+ * - `stale`: URL parses cleanly but is in a non-canonical format — re-emitting would change the URL. With
+ *   `canonical: undefined`, the value is the default written out (normalizing removes it).
+ * - `malformed`: the param can't parse the URL value — decode fell back to the default (see `classifyParam`)
  */
 export type ParamDiagnostic =
   | { state: 'absent' }
@@ -108,10 +109,12 @@ export interface InspectUrlOptions<P extends Params = Params> {
  * Round-trip classify a single param's URL value. Pure helper; usable
  * outside React.
  *
- * Note on the malformed/stale split: when a URL legitimately encodes the
- * default value in a non-canonical format, this is reported as `malformed`
- * (a benign false-positive — `cleanUrl` with `malformed: 'reset'` produces
- * the correct outcome of stripping the key, since the value is the default).
+ * A value that doesn't round-trip is `malformed` when the param can't parse
+ * it (`decode` fell back to the default), else `stale`. A param with
+ * `accepts` says which; without it, a value that decodes to the default
+ * counts as malformed. So `?c=0` for `intParam(0)`, the default written out,
+ * is stale with `canonical: undefined` (normalizing drops it), where a param
+ * without `accepts` reports it malformed (resetting drops it too).
  */
 export function classifyParam<T>(
   param: Param<T>,
@@ -121,12 +124,10 @@ export function classifyParam<T>(
   const decoded = param.decode(raw)
   const reencoded = param.encode(decoded)
   if (raw === reencoded) return { state: 'canonical', raw }
-  // Round-trip differs: distinguish stale (parsed cleanly into a non-default
-  // value, just in old format) from malformed (decode collapsed to default,
-  // i.e. the URL contained no usable info).
-  const defaultEncoded = param.encode(param.decode(undefined))
-  if (reencoded === defaultEncoded) return { state: 'malformed', raw, canonical: reencoded }
-  return { state: 'stale', raw, canonical: reencoded }
+  const malformed = param.accepts
+    ? !param.accepts(raw)
+    : reencoded === param.encode(param.decode(undefined))
+  return { state: malformed ? 'malformed' : 'stale', raw, canonical: reencoded }
 }
 
 /**

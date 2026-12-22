@@ -7,6 +7,7 @@
 
 import { base64Encode, base64Decode, floatToBytes, bytesToFloat, type Base64Options, type Alphabet, resolveAlphabet, createLookupMap } from './binary.js'
 import { numberTupleParam, parseSignedParts, type NumberTupleField } from './numberTuple.js'
+import { parseOr } from './parse.js'
 
 /**
  * Decomposed IEEE 754 double-precision float
@@ -556,14 +557,13 @@ function createLosslessBase64Param(defaultValue: number, alphabet?: Alphabet): P
       if (value === defaultValue) return undefined
       return base64Encode(floatToBytes(value), opts)
     },
-    decode: (encoded) => {
-      if (encoded === undefined || encoded === '') return defaultValue
+    ...parseOr(defaultValue, raw => {
       try {
-        return bytesToFloat(base64Decode(encoded, opts))
+        return bytesToFloat(base64Decode(raw, opts))
       } catch {
-        return defaultValue
+        return undefined
       }
-    },
+    }),
   }
 }
 
@@ -579,17 +579,22 @@ function createLossyBase64Param(defaultValue: number, scheme: PrecisionScheme, a
       buf.encodeFixedPoints([value], scheme)
       return buf.toBase64(opts)
     },
-    decode: (encoded) => {
-      if (encoded === undefined || encoded === '') return defaultValue
+    ...parseOr(defaultValue, raw => {
       try {
-        const buf = BitBuffer.fromBase64(encoded, opts)
+        const buf = BitBuffer.fromBase64(raw, opts)
         const [value] = buf.decodeFixedPoints(1, scheme)
         return value
       } catch {
-        return defaultValue
+        return undefined
       }
-    },
+    }),
   }
+}
+
+/** A float from its string form; `undefined` when it isn't one. */
+function parseNumber(raw: string): number | undefined {
+  const parsed = parseFloat(raw)
+  return isNaN(parsed) ? undefined : parsed
 }
 
 /**
@@ -601,11 +606,7 @@ function createFullStringParam(defaultValue: number): Param<number> {
       if (value === defaultValue) return undefined
       return value.toString()
     },
-    decode: (encoded) => {
-      if (encoded === undefined || encoded === '') return defaultValue
-      const parsed = parseFloat(encoded)
-      return isNaN(parsed) ? defaultValue : parsed
-    },
+    ...parseOr(defaultValue, parseNumber),
   }
 }
 
@@ -621,11 +622,7 @@ function createTruncatedStringParam(defaultValue: number, decimals: number): Par
       const truncated = Math.round(value * multiplier) / multiplier
       return truncated.toFixed(decimals)
     },
-    decode: (encoded) => {
-      if (encoded === undefined || encoded === '') return defaultValue
-      const parsed = parseFloat(encoded)
-      return isNaN(parsed) ? defaultValue : parsed
-    },
+    ...parseOr(defaultValue, parseNumber),
   }
 }
 

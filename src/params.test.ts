@@ -449,6 +449,11 @@ describe('codesParam', () => {
     const param = codesParam<Region>(allValues, codeMap)
     expect(param.decode('nxj')).toEqual(['NYC', 'JC'])
   })
+
+  it('decodes a value with no known code as the default', () => {
+    const param = codesParam<Region>(allValues, codeMap, { default: ['NYC'] })
+    expect(param.decode('xyz')).toEqual(['NYC'])
+  })
   it('decodes and encodes in `allValues` order', () => {
     const param = codesParam<Region>(allValues, codeMap)
     expect(param.decode('hn')).toEqual(['NYC', 'HOB'])

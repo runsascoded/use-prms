@@ -19,4 +19,11 @@ export type Encoded = string | undefined
 export type Param<T> = {
   encode: (value: T) => Encoded
   decode: (encoded: Encoded) => T
+  /**
+   * Whether `decode` takes its value from this URL value, rather than falling back to the default because it can't
+   * parse it. Optional; diagnostics and reflection use it to tell a malformed value (not accepted) from a stale one,
+   * including the default written out explicitly (`?c=0` for `intParam(0)`). Without it, a value that decodes to
+   * the default counts as malformed.
+   */
+  accepts?: (encoded: string) => boolean
 }

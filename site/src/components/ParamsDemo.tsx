@@ -1056,6 +1056,11 @@ const PARAM_DOCS: Record<string, { label: string; description: string }> = {
 
 const SECTION_DOC = { label: 'Section', description: 'The section in view, written by the section spy (use-prms/sections).' }
 
+/** A row's state as the panel shows it: a default written out (stale, normalizing to nothing) is "redundant". */
+function stateOf(row: ParamReflection): ParamReflection['state'] | 'redundant' {
+  return row.state === 'stale' && row.atDefault ? 'redundant' : row.state
+}
+
 function formatValue(value: unknown): string {
   if (value === undefined) return 'undefined'
   if (Array.isArray(value)) return `[${value.map(formatValue).join(', ')}]`
@@ -1082,14 +1087,19 @@ function ReflectionPanel({ mode, onHoverKey }: {
   const normalize = (row: ParamReflection) => {
     cleanUrl({ [row.key]: row.param as Param<unknown> }, { stale: 'normalize' }, strategy)
   }
+  const reset = (row: ParamReflection) => {
+    cleanUrl({ [row.key]: row.param as Param<unknown> }, { malformed: 'reset' }, strategy)
+  }
 
   return (
     <section id="section-reflection" className="section">
       <h2>URL reflection (useParamReflection)</h2>
       <p className="section-intro">
         The page reading its own URL back: every param it has mounted, what the
-        current URL decodes to, and whether that value is canonical, stale, or
-        malformed. Built entirely from the public reflection API.
+        current URL decodes to, and whether that value is canonical, stale (valid,
+        but not as the param would write it), redundant (the default, written out),
+        or malformed (unreadable, so the default). Built entirely from the public
+        reflection API.
       </p>
       <table className="reflection-table">
         <thead>
@@ -1109,21 +1119,31 @@ function ReflectionPanel({ mode, onHoverKey }: {
                 )}
               </td>
               <td><code>{row.liveKey ?? row.key}</code></td>
-              <td className={row.state === 'absent' ? 'reflection-default' : ''}>
+              <td className={row.atDefault ? 'reflection-default' : ''}>
                 {/* The value's label (`describe.values`) in a tooltip: inline, it would
                     resize the column as the spy writes `?s=`, reflowing the page. */}
                 {row.valueLabel !== undefined && row.valueLabel !== formatValue(row.value)
                   ? <Tooltip title={row.valueLabel} arrow><span className="reflection-labeled">{formatValue(row.value)}</span></Tooltip>
                   : formatValue(row.value)}
-                {row.state === 'absent' && <span className="reflection-tag"> default</span>}
+                {row.atDefault && <span className="reflection-tag"> default</span>}
               </td>
               <td>
-                <span className={`reflection-state reflection-state-${row.state}`}>{row.state}</span>
+                <span className={`reflection-state reflection-state-${stateOf(row)}`}>{stateOf(row)}</span>
               </td>
               <td>
-                {row.state === 'stale' && (
+                {stateOf(row) === 'stale' && (
                   <button className="reflection-normalize" onClick={() => normalize(row)}>
                     normalize → <code>{row.canonical}</code>
+                  </button>
+                )}
+                {stateOf(row) === 'redundant' && (
+                  <button className="reflection-normalize" onClick={() => normalize(row)}>
+                    remove <code>{row.liveKey ?? row.key}={row.raw}</code>
+                  </button>
+                )}
+                {row.state === 'malformed' && (
+                  <button className="reflection-normalize" onClick={() => reset(row)}>
+                    reset (drop <code>{row.raw}</code>)
                   </button>
                 )}
               </td>

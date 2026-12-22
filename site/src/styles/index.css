@@ -558,6 +558,7 @@ a {
 .reflection-state-absent { color: var(--muted); background: var(--code-bg); }
 .reflection-state-canonical { color: #16a34a; background: rgba(34, 197, 94, 0.12); }
 .reflection-state-stale { color: #d97706; background: rgba(234, 179, 8, 0.15); }
+.reflection-state-redundant { color: #2563eb; background: rgba(59, 130, 246, 0.12); }
 .reflection-state-malformed { color: #dc2626; background: rgba(239, 68, 68, 0.12); }
 .reflection-normalize {
   font-size: 0.8rem;
