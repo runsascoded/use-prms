@@ -172,9 +172,15 @@ const [order, setOrder] = useUrlState('o', permutationParam(series))
 
 // Or with a fixed default, omitted from the URL:
 permutationParam(series, { default: series })  // Param<Series[]>
+
+// Or as its leading items' one-character codes, until the rest are in list order:
+permutationParam(series, { codes: { PATH: 'p', Ferry: 'f', Bus: 'b', Rail: 'r' } })
+// ['Ferry', 'PATH', 'Bus', 'Rail'] → ?o=f, ['Bus', 'Ferry', 'PATH', 'Rail'] → ?o=bf, the canonical order → ?o=p
 ```
 
 The index is relative to the canonical list, so it doesn't depend on a view's default order. The list is append-only: items added later go last in old URLs' orders; removing or reordering items changes them. 10 items take at most 4 characters, 20 items 11. Encoding completes a partial order (unknown items dropped, missing ones appended in canonical order). `permutationIndex(order, canonical)` and `permutationAt(index, canonical)` are exported too.
+
+With `codes` (one character each, from `0-9A-Za-z-_`; `[item, code]` pairs for items that aren't strings), the URL is longer (up to one character per item but the last) but readable, and stable in a way the index isn't: an item keeps its place in old URLs as long as it keeps its code, whatever is added, removed or reordered around it. Unknown or repeated codes are skipped (`stale`); a value with no known code is `malformed`.
 
 ### Pagination
 ```typescript
@@ -925,7 +931,7 @@ type MultiParam<T> = {
 | `numberArrayParam(init?)` | `Param<number[]>` | Comma-separated numbers |
 | `codeParam(init, codeMap)` | `Param<T>` | Enum with short URL codes |
 | `codesParam(allValues, codeMap, opts?)` | `Param<T[]>` | Multi-value with short codes; `opts`: separator, `default`, `groups` |
-| `permutationParam(canonical, opts?)` | `Param<T[] \| null>` (`Param<T[]>` with `default`) | A list's order, as its permutation index in base 64 |
+| `permutationParam(canonical, opts?)` | `Param<T[] \| null>` (`Param<T[]>` with `default`) | A list's order, as its permutation index in base 64, or its leading items' `codes` |
 | `paginationParam(defaultSize, validSizes?)` | `Param<Pagination>` | Offset + page size |
 | `numberTupleParam<T>(opts)` | `Param<T>` | Heterogeneous number tuple (typed dotted paths, decimals/sigfigs/int per field, signDelim) |
 | `llzParam(opts)` | `Param<LLZ>` | Lat/lng/zoom (+ optional pitch/bearing) |

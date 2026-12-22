@@ -71,7 +71,8 @@ const paramKeyColors: Record<string, number> = {
   y: 6,      // metric (code) - Code Mapping section
   rg: 6,     // regions (codes) - Code Mapping section (same color as y)
   dy: 6,     // day types (codes, default + group) - Code Mapping section
-  o: 3,      // borough order (permutation)
+  o: 3,      // borough order (permutation, as its index)
+  oc: 3,     // borough order (permutation, as codes)
   tag: 7,    // multi tags - Multi-Value section
   id: 7,     // multi ids - Multi-Value section (same color as tag)
   bx: 8,     // batch x - Batch Updates section
@@ -92,6 +93,7 @@ const paramKeyColors: Record<string, number> = {
 const keyGroups: string[][] = [
   ['c', 'r'],              // Numbers section
   ['y', 'rg', 'dy'],       // Code Mapping section
+  ['o', 'oc'],             // Permutation section
   ['tag', 'id'],           // Multi-Value section
   ['bx', 'by'],            // Batch section
   ['v', 'f', 'xy', 'll'],  // Binary Encoding sections
@@ -111,6 +113,7 @@ const paramKeySections: Record<string, string> = {
   rg: 'section-codes',
   dy: 'section-codes',
   o: 'section-permutation',
+  oc: 'section-permutation',
   tag: 'section-multi',
   id: 'section-multi',
   bx: 'section-batch',
@@ -161,6 +164,28 @@ const boroughs = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island'] a
 export type Borough = typeof boroughs[number]
 // An order of the five, as its index among all 120 (omitted in this order)
 export const boroughOrderParam = permutationParam<Borough>(boroughs, { default: boroughs })
+// The same, as its leading boroughs' codes: `qb` is Queens, Brooklyn, then the rest
+const boroughCodes = { Manhattan: 'm', Brooklyn: 'b', Queens: 'q', Bronx: 'x', 'Staten Island': 's' } as const
+export const boroughCodeOrderParam = permutationParam<Borough>(boroughs, { codes: boroughCodes, default: boroughs })
+
+/** A reorderable list: each item but the first has a button moving it up one place. */
+function OrderList({ label, order, setOrder }: { label: string; order: Borough[]; setOrder: (v: Borough[]) => void }) {
+  const moveUp = (i: number) => {
+    const next = [...order]
+    ;[next[i - 1], next[i]] = [next[i], next[i - 1]]
+    setOrder(next)
+  }
+  return (
+    <ol className="perm-list" aria-label={label}>
+      {order.map((b, i) => (
+        <li key={b}>
+          <button aria-label={`Move ${b} up`} disabled={i === 0} onClick={() => moveUp(i)}>↑</button>
+          {b}
+        </li>
+      ))}
+    </ol>
+  )
+}
 
 function UrlDisplay({
   search,
@@ -249,6 +274,8 @@ export interface ParamValues {
   setSelectedDayTypes: (v: DayType[]) => void
   boroughOrder: Borough[]
   setBoroughOrder: (v: Borough[]) => void
+  boroughCodeOrder: Borough[]
+  setBoroughCodeOrder: (v: Borough[]) => void
   multiTags: string[]
   setMultiTags: (v: string[]) => void
   multiIds: number[]
@@ -282,6 +309,7 @@ export function ParamsDemo({
   selectedRegions, setSelectedRegions,
   selectedDayTypes, setSelectedDayTypes,
   boroughOrder, setBoroughOrder,
+  boroughCodeOrder, setBoroughCodeOrder,
   multiTags, setMultiTags,
   multiIds, setMultiIds,
   batch, setBatch,
@@ -355,12 +383,6 @@ export function ParamsDemo({
     setSelectedDayTypes(selectedDayTypes.includes(dayType)
       ? selectedDayTypes.filter(d => d !== dayType)
       : [...selectedDayTypes, dayType])
-  }
-
-  const moveBoroughUp = (i: number) => {
-    const order = [...boroughOrder]
-    ;[order[i - 1], order[i]] = [order[i], order[i - 1]]
-    setBoroughOrder(order)
   }
 
   const toggleMultiTag = (tag: string) => {
@@ -673,27 +695,35 @@ const [dayTypes, setDayTypes] = useUrlState('dy', dayTypesParam)`}</pre>
       </section>
 
       {/* Permutation */}
-      <section id="section-permutation" className="section" style={getSectionStyle(['o'])} onMouseEnter={activate('o')} onMouseLeave={deactivate}>
+      <section id="section-permutation" className="section" style={getSectionStyle(['o', 'oc'])} onMouseEnter={activate('o', 'oc')} onMouseLeave={deactivate}>
         <h2>Permutation (permutationParam)</h2>
+        <p className="section-intro">
+          The same order written two ways. Its index among all 120 orders is short but opaque; its leading
+          items' codes are longer (up to 4 characters here, against 2) but readable, and each item keeps its
+          place in old links whatever happens to the others.
+        </p>
         <div className="controls">
           <div className="control-group">
-            <label>Order (move up)</label>
-            <ol className="perm-list">
-              {boroughOrder.map((b, i) => (
-                <li key={b}>
-                  <button aria-label={`Move ${b} up`} disabled={i === 0} onClick={() => moveBoroughUp(i)}>↑</button>
-                  {b}
-                </li>
-              ))}
-            </ol>
+            <label>As its index (<code>o={boroughOrderParam.encode(boroughOrder) ?? ''}</code>)</label>
+            <OrderList label="Order as an index" order={boroughOrder} setOrder={setBoroughOrder} />
+          </div>
+          <div className="control-group">
+            <label>As codes (<code>oc={boroughCodeOrderParam.encode(boroughCodeOrder) ?? ''}</code>)</label>
+            <OrderList label="Order as codes" order={boroughCodeOrder} setOrder={setBoroughCodeOrder} />
           </div>
         </div>
         <details className="code-sample">
           <summary>Code</summary>
-          <pre>{`// A list's order as its index among all orders (5 items: 120 → 1-2 chars): ?o=1 swaps the first two.
+          <pre>{`const boroughs = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island'] as const
+
+// As its index among all orders (5 items: 120 → 1-2 chars): ?o=1 swaps the first two.
 // Appending to the list keeps old URLs' orders (new items go last).
-const boroughs = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island'] as const
 const [order, setOrder] = useUrlState('o', permutationParam(boroughs, { default: boroughs }))
+
+// As its leading items' codes, until the rest are in list order: ?oc=qb is Queens, Brooklyn, then the rest.
+const codes = { Manhattan: 'm', Brooklyn: 'b', Queens: 'q', Bronx: 'x', 'Staten Island': 's' }
+const [order2, setOrder2] = useUrlState('oc', permutationParam(boroughs, { codes, default: boroughs }))
+
 // Without \`default\`: null when absent (for a default order computed from data)`}</pre>
         </details>
       </section>
@@ -1085,6 +1115,7 @@ const PARAM_DOCS: Record<string, { label: string; description: string }> = {
   rg: { label: 'Regions', description: 'Multi-select via short codes.' },
   dy: { label: 'Day types', description: 'Multi-select; omitted at its default (no holidays), e = Saturday + Sunday.' },
   o: { label: 'Borough order', description: 'A permutation, as its index among all orders, in base 64.' },
+  oc: { label: 'Borough order (codes)', description: "A permutation, as its leading items' codes." },
   tag: { label: 'Multi tags', description: 'Repeated key: ?tag=a&tag=b.' },
   id: { label: 'Multi ids', description: 'Repeated key of integers.' },
   bx: { label: 'Batch x', description: 'Batched with by into one history entry.' },

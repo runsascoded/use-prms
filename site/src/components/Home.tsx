@@ -37,7 +37,7 @@ import {
   ParamsDemo,
   Theme, themes,
   Metric, metrics,
-  Region, regions, regionCodes, dayTypesParam, boroughOrderParam,
+  Region, regions, regionCodes, dayTypesParam, boroughOrderParam, boroughCodeOrderParam,
 } from './ParamsDemo'
 
 export function Home() {
@@ -52,6 +52,7 @@ export function Home() {
   const [selectedRegions, setSelectedRegions] = useUrlState('rg', codesParam<Region>([...regions], regionCodes))
   const [selectedDayTypes, setSelectedDayTypes] = useUrlState('dy', dayTypesParam)
   const [boroughOrder, setBoroughOrder] = useUrlState('o', boroughOrderParam)
+  const [boroughCodeOrder, setBoroughCodeOrder] = useUrlState('oc', boroughCodeOrderParam)
   const [multiTags, setMultiTags] = useMultiUrlState('tag', multiStringParam())
   const [multiIds, setMultiIds] = useMultiUrlState('id', multiIntParam())
   const { values: batch, setValues: setBatch } = useUrlStates({
@@ -83,6 +84,7 @@ export function Home() {
       selectedRegions={selectedRegions} setSelectedRegions={setSelectedRegions}
       selectedDayTypes={selectedDayTypes} setSelectedDayTypes={setSelectedDayTypes}
       boroughOrder={boroughOrder} setBoroughOrder={setBoroughOrder}
+      boroughCodeOrder={boroughCodeOrder} setBoroughCodeOrder={setBoroughCodeOrder}
       multiTags={multiTags} setMultiTags={setMultiTags}
       multiIds={multiIds} setMultiIds={setMultiIds}
       batch={batch} setBatch={setBatch}

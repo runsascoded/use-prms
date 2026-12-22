@@ -1,7 +1,7 @@
 /**
  * A list's order in the URL: the permutation's index among all orders of a
  * canonical list, in base 64 (`?o=1C` for 5 items; 20 items take at most 11
- * characters).
+ * characters), or its leading items' one-character codes (`?o=qb`).
  */
 
 import { createLookupMap, resolveAlphabet, type Alphabet } from './alphabet.js'
@@ -59,18 +59,40 @@ export interface PermutationParamOptions<T> {
   default?: readonly T[]
   /** Digits of the index (default: base 64, digits first, so indexes under 10 read as numbers). */
   alphabet?: Alphabet
+  /**
+   * Write the order as its items' codes instead of its index: one character each, from `0-9A-Za-z-_`,
+   * as `[item, code]` pairs or (for string items) a record. Only the leading items are written; the rest
+   * follow in canonical order (`?o=qb` is Queens, Brooklyn, then the others).
+   */
+  codes?: [T, string][] | (T extends string ? Record<T, string> : never)
+}
+
+const CODE_CHAR = /^[0-9A-Za-z_-]$/
+
+/** The shortest leading part of `order` (a full order) that `complete` extends back to it; at least one item. */
+function leading<T>(order: readonly T[], canonical: readonly T[]): T[] {
+  const rank = new Map(canonical.map((v, i) => [v, i]))
+  // The items after the leading part are exactly the rest, so they only have to be in canonical order:
+  // the leading part ends where the longest run in canonical order at the end of `order` starts.
+  let start = order.length - 1
+  while (start > 0 && rank.get(order[start - 1])! < rank.get(order[start])!) start--
+  return order.slice(0, Math.max(start, 1))
 }
 
 /**
- * A list's order, e.g. a plot legend's, as its index among the orders of `canonical` (`permutationIndex`).
+ * A list's order, e.g. a plot legend's, as its index among the orders of `canonical` (`permutationIndex`), or
+ * with `codes`, as its leading items' codes.
  *
  * - Without `default`: `null` is absent (the app's own default applies, which may depend on data); any order is
- *   written, the canonical one as `0`.
+ *   written, the canonical one as `0` (with `codes`, as its first item's code).
  * - With `default`: that order is omitted, and absence decodes to it.
  *
- * `canonical` is append-only: added items keep old URLs' orders (the new items go last); removing or reordering
- * items changes them. Encoding drops unknown items and appends missing ones in canonical order, so a value
- * always decodes to a full order.
+ * With the index, `canonical` is append-only: added items keep old URLs' orders (the new items go last); removing
+ * or reordering items changes them. Codes are longer (up to one character per item but the last, against about
+ * `log₆₄ n!` for the index) but readable, and an item keeps its place in old URLs as long as it keeps its code,
+ * whatever else changes. Encoding drops unknown items and appends missing ones in canonical order, so a value
+ * always decodes to a full order. A code URL's unknown or repeated codes are skipped (`stale`); with no known
+ * code it's `malformed`.
  *
  * @example
  * const series = ['PATH', 'Ferry', 'Bus', 'Rail'] as const
@@ -82,6 +104,10 @@ export function permutationParam<T>(canonical: readonly T[], options: Permutatio
 export function permutationParam<T>(canonical: readonly T[], options?: PermutationParamOptions<T>): Param<T[] | null>
 export function permutationParam<T>(canonical: readonly T[], options: PermutationParamOptions<T> = {}): Param<T[] | null> | Param<T[]> {
   if (new Set(canonical).size !== canonical.length) throw new Error('permutationParam: `canonical` has repeated items')
+  if (options.codes) {
+    if (options.alphabet) throw new Error('permutationParam: `alphabet` is for the index; `codes` replace it')
+    return codesPermutation(canonical, options.codes, options.default)
+  }
   const digits = resolveAlphabet(options.alphabet ?? DIGITS_FIRST)
   const lookup = createLookupMap(digits)
   const base = BigInt(digits.length)
@@ -112,4 +138,40 @@ export function permutationParam<T>(canonical: readonly T[], options: Permutatio
     }),
   }
   return param
+}
+
+/** `permutationParam` with `codes`: the order's leading items, one character each. */
+function codesPermutation<T>(
+  canonical: readonly T[],
+  codes: NonNullable<PermutationParamOptions<T>['codes']>,
+  dfltOrder: readonly T[] | undefined,
+): Param<T[] | null> {
+  const pairs: [T, string][] = Array.isArray(codes) ? codes : Object.entries(codes) as [T, string][]
+  const codeOf = new Map<T, string>()
+  const itemOf = new Map<string, T>()
+  const known = new Set(canonical)
+  for (const [item, code] of pairs) {
+    if (!known.has(item)) throw new Error(`permutationParam: code "${code}" is for "${String(item)}", which isn't in \`canonical\``)
+    if (!CODE_CHAR.test(code)) throw new Error(`permutationParam: code "${code}" must be one character of 0-9A-Za-z-_`)
+    if (itemOf.has(code)) throw new Error(`permutationParam: "${String(itemOf.get(code))}" and "${String(item)}" share code "${code}"`)
+    codeOf.set(item, code)
+    itemOf.set(code, item)
+  }
+  const uncoded = canonical.filter(v => !codeOf.has(v))
+  if (uncoded.length) throw new Error(`permutationParam: no code for ${uncoded.map(v => `"${String(v)}"`).join(', ')}`)
+
+  const dflt = dfltOrder ? complete(dfltOrder, canonical) : null
+  const isDefault = (order: readonly T[]) => !!dflt && order.length === dflt.length && order.every((v, i) => v === dflt[i])
+  return {
+    encode: (order) => {
+      if (order === null) return undefined
+      const full = complete(order, canonical)
+      if (isDefault(full)) return undefined
+      return leading(full, canonical).map(v => codeOf.get(v)!).join('')
+    },
+    ...parseOr<T[] | null>(dflt, raw => {
+      const items = [...raw].flatMap(c => (itemOf.has(c) ? [itemOf.get(c)!] : []))
+      return items.length ? complete(items, canonical) : undefined
+    }),
+  }
 }

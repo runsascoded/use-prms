@@ -113,8 +113,9 @@ test.describe('Query Params (/ route)', () => {
     })
 
     test('permutation param: an order as its index, the default omitted', async ({ page }) => {
-      const items = page.locator('.perm-list li')
-      const up = (name: string) => page.getByRole('button', { name: `Move ${name} up` })
+      const list = page.getByRole('list', { name: 'Order as an index' })
+      const items = list.locator('li')
+      const up = (name: string) => list.getByRole('button', { name: `Move ${name} up` })
       await expect(items).toHaveText(['↑Manhattan', '↑Brooklyn', '↑Queens', '↑Bronx', '↑Staten Island'])
 
       await up('Brooklyn').click()
@@ -133,7 +134,36 @@ test.describe('Query Params (/ route)', () => {
 
     test('permutation param reads an order from the URL', async ({ page }) => {
       await page.goto('/?o=N')
-      await expect(page.locator('.perm-list li')).toHaveText(['↑Bronx', '↑Queens', '↑Brooklyn', '↑Manhattan', '↑Staten Island'])
+      await expect(page.getByRole('list', { name: 'Order as an index' }).locator('li')).toHaveText(['↑Bronx', '↑Queens', '↑Brooklyn', '↑Manhattan', '↑Staten Island'])
+    })
+
+    test("permutation param with codes: the leading items' codes, the default omitted", async ({ page }) => {
+      const list = page.getByRole('list', { name: 'Order as codes' })
+      const items = list.locator('li')
+      const up = (name: string) => list.getByRole('button', { name: `Move ${name} up` })
+      const readout = page.locator('#section-permutation label code')
+      await expect(readout).toHaveText(['o=', 'oc='])
+
+      await up('Queens').click()
+      await expect(page).toHaveURL('/?oc=mq')
+      await up('Queens').click()
+      await expect(page).toHaveURL('/?oc=q')
+      await up('Brooklyn').click()
+      await expect(page).toHaveURL('/?oc=qb')
+      await expect(items).toHaveText(['↑Queens', '↑Brooklyn', '↑Manhattan', '↑Bronx', '↑Staten Island'])
+      await expect(readout).toHaveText(['o=', 'oc=qb'])
+      await up('Brooklyn').click()
+      await expect(page).toHaveURL('/?oc=bq')
+      await up('Manhattan').click()
+      await expect(page).toHaveURL('/?oc=b')
+      await up('Manhattan').click()
+      await expect(page).toHaveURL('/')
+    })
+
+    test('permutation param with codes reads an order from the URL, skipping unknown codes', async ({ page }) => {
+      await page.goto('/?oc=szx')
+      await expect(page.getByRole('list', { name: 'Order as codes' }).locator('li')).toHaveText(['↑Staten Island', '↑Bronx', '↑Manhattan', '↑Brooklyn', '↑Queens'])
+      await expect(page.locator('#section-permutation label code')).toHaveText(['o=', 'oc=sx'])
     })
   })
 
