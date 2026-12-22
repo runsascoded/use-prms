@@ -10,6 +10,10 @@ function parseMultiParams(source) {
   }
   return result;
 }
+var LITERALS = { "%2C": ",", "%3A": ":", "%2F": "/", "%40": "@" };
+function unescapeLiterals(query) {
+  return query.replace(/%(?:2C|3A|2F|40)/g, (esc) => LITERALS[esc]);
+}
 function serializeMultiParams(params) {
   const searchParams = new URLSearchParams();
   for (const [key, values] of Object.entries(params)) {
@@ -26,7 +30,7 @@ function serializeMultiParams(params) {
     const valuelessPart = valuelessKeys.join("&");
     result = result ? `${result}&${valuelessPart}` : valuelessPart;
   }
-  return result;
+  return unescapeLiterals(result);
 }
 var LOCATION_CHANGE_EVENT = "use-prms:locationchange";
 var historyPatched = false;
@@ -199,6 +203,7 @@ var UrlBinding = class {
     this.decodeCache = {};
   }
   /** Replace the live key → codec map (called each render; cheap). */
+  // `any`: a `MultiCodec<number>` isn't a `MultiCodec<unknown>` (`encode` takes a `T`).
   setCodecs(codecs) {
     this.codecs = codecs;
   }
@@ -1876,7 +1881,7 @@ function serializeParams(params) {
     const valuelessPart = valuelessKeys.join("&");
     result = result ? `${result}&${valuelessPart}` : valuelessPart;
   }
-  return result;
+  return unescapeLiterals(result);
 }
 function parseParams(source) {
   const searchParams = typeof source === "string" ? new URLSearchParams(source) : source;

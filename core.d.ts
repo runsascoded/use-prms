@@ -51,6 +51,7 @@ declare function parseMultiParams(source: string | URLSearchParams): Record<stri
 /**
  * Serialize multi-value params to URL string format
  * Repeated keys are serialized as separate entries: key=a&key=b
+ * `,` `:` `/` `@` are written as is (see {@link unescapeLiterals}).
  */
 declare function serializeMultiParams(params: Record<string, MultiEncoded>): string;
 /**
@@ -216,7 +217,7 @@ declare class UrlBinding {
     private decodeCache;
     constructor(strategy: LocationStrategy, onChange: () => void);
     /** Replace the live key → codec map (called each render; cheap). */
-    setCodecs(codecs: Record<string, MultiCodec<unknown>>): void;
+    setCodecs(codecs: Record<string, MultiCodec<any>>): void;
     /** Set the write method used by subsequent writes. */
     setPush(push: boolean): void;
     /**
@@ -327,7 +328,7 @@ type CodeMap<T extends string> = [T, string][] | Record<T, string>;
  * // or with object syntax:
  * codeParam('Rides', { Rides: 'r', Minutes: 'm' })
  */
-declare function codeParam<T extends string>(init: T, codeMap: CodeMap<T>): Param<T>;
+declare function codeParam<T extends string>(init: NoInfer<T>, codeMap: CodeMap<T>): Param<T>;
 /**
  * Multi-value parameter with short code mapping.
  * Maps full values to abbreviated codes for compact URLs.
@@ -515,8 +516,8 @@ declare function bytesToFloat(bytes: Uint8Array): number;
 /**
  * `datesParam`: a set of ISO dates in a URL, contracted to runs.
  *
- * The naive encoding of a week is ~90 chars of mostly redundant digits
- * (`?c=2026-08-18%2C…%2C2026-08-24`); this says the same in 9
+ * The naive encoding of a week is 76 chars of mostly redundant digits
+ * (`?c=2026-08-18,…,2026-08-24`); this says the same in 9
  * (`?c=260818-24`). Three compressions, in order of how much they buy:
  *
  * 1. **Runs contract.** Calendar-consecutive days collapse to `start-end`.
@@ -1448,12 +1449,13 @@ declare function registerParam(input: RegisterInput): () => void;
  * whole-app catalogue. Entries reflect with `refs: 0` and are merged
  * under any live registration of the same key (the live entry wins;
  * catalogue fills in metadata the hook didn't supply). Pass a `param`
- * for a dormant entry to still classify against the URL.
+ * for a dormant entry to still classify against the URL (a `MultiParam`
+ * with `multi: true`).
  *
  * Returns a disposer that removes the entries it added.
  */
 declare function describeParams(entries: Record<string, ParamDescribe & {
-    param?: Param<unknown>;
+    param?: Param<any> | MultiParam<any>;
     multi?: boolean;
 }>, opts?: {
     strategy?: StrategyName;
@@ -1480,7 +1482,8 @@ declare function __resetRegistry(): void;
 
 /**
  * Serialize single-value query parameters to a URL query string.
- * Uses URLSearchParams for proper form-urlencoded format (space → +).
+ * Uses URLSearchParams for proper form-urlencoded format (space → +), but
+ * writes `,` `:` `/` `@` as is.
  * Handles valueless params (empty string → ?key without =) manually.
  *
  * @deprecated For multi-value support, use serializeMultiParams instead
