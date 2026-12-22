@@ -81,7 +81,7 @@ describe('writeParams', () => {
 })
 
 describe('UrlBinding.read', () => {
-  const bind = (codecs: Record<string, MultiCodec<unknown>>) => {
+  const bind = (codecs: Record<string, MultiCodec<any>>) => {
     const b = new UrlBinding(queryStrategy, () => {})
     b.setCodecs(codecs)
     return b

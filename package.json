@@ -41,6 +41,7 @@
     "dev": "tsup --watch",
     "test": "vitest",
     "lint": "eslint src",
+    "typecheck": "tsc",
     "deploy": "wrangler deploy"
   },
   "keywords": [

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, expectTypeOf, vi } from 'vitest'
 import {
   boolParam,
   stringParam,
@@ -13,6 +13,7 @@ import {
   codesParam,
 } from './params.js'
 import { floatParam } from './float.js'
+import type { Param } from './types.js'
 
 describe('boolParam', () => {
   it('encodes true as empty string', () => {
@@ -478,6 +479,11 @@ describe('roundtrip encoding', () => {
     for (const value of values) {
       expect(param.decode(param.encode(value))).toEqual(value)
     }
+  })
+
+  it('codeParam takes its values from the code map, not `init`', () => {
+    expectTypeOf(codeParam('Rides', { Rides: 'r', Minutes: 'm' })).toEqualTypeOf<Param<'Rides' | 'Minutes'>>()
+    expectTypeOf(codeParam('Rides', [['Rides', 'r'], ['Minutes', 'm']])).toEqualTypeOf<Param<'Rides' | 'Minutes'>>()
   })
 
   it('codeParam roundtrips', () => {

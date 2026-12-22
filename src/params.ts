@@ -210,7 +210,8 @@ function normalizeCodeMap<T extends string>(codeMap: CodeMap<T>): [T, string][] 
  * codeParam('Rides', { Rides: 'r', Minutes: 'm' })
  */
 export function codeParam<T extends string>(
-  init: T,
+  // `NoInfer`: `T` comes from `codeMap`'s keys, not just `init`'s literal.
+  init: NoInfer<T>,
   codeMap: CodeMap<T>,
 ): Param<T> {
   const entries = normalizeCodeMap(codeMap)

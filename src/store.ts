@@ -203,7 +203,8 @@ export class UrlBinding {
   ) {}
 
   /** Replace the live key → codec map (called each render; cheap). */
-  setCodecs(codecs: Record<string, MultiCodec<unknown>>): void {
+  // `any`: a `MultiCodec<number>` isn't a `MultiCodec<unknown>` (`encode` takes a `T`).
+  setCodecs(codecs: Record<string, MultiCodec<any>>): void {
     this.codecs = codecs
   }
 

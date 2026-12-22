@@ -10,6 +10,7 @@
  */
 
 import type { Encoded, Param } from './index.js'
+import type { MultiParam } from './multiParams.js'
 import type { LocationStrategy } from './strategies.js'
 import { hashStrategy } from './strategies.js'
 
@@ -133,19 +134,21 @@ export function registerParam(input: RegisterInput): () => void {
  * whole-app catalogue. Entries reflect with `refs: 0` and are merged
  * under any live registration of the same key (the live entry wins;
  * catalogue fills in metadata the hook didn't supply). Pass a `param`
- * for a dormant entry to still classify against the URL.
+ * for a dormant entry to still classify against the URL (a `MultiParam`
+ * with `multi: true`).
  *
  * Returns a disposer that removes the entries it added.
  */
 export function describeParams(
-  entries: Record<string, ParamDescribe & { param?: Param<unknown>; multi?: boolean }>,
+  // `any`: a `Param<number>` isn't a `Param<unknown>` (`encode` takes a `T`).
+  entries: Record<string, ParamDescribe & { param?: Param<any> | MultiParam<any>; multi?: boolean }>,
   opts: { strategy?: StrategyName } = {},
 ): () => void {
   const strategy = opts.strategy ?? 'query'
   const ids: string[] = []
   for (const [key, meta] of Object.entries(entries)) {
     const id = idOf(strategy, key)
-    const param = meta.param ?? passthroughParam
+    const param = (meta.param as Param<unknown> | undefined) ?? passthroughParam
     catalogue.set(id, {
       key,
       keys: [key],
