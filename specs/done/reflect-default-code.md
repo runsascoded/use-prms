@@ -24,3 +24,28 @@ Reflection can't provide that today. `defaultEncoded` is `param.encode(param.dec
 ## Downstream
 
 Once this is on a dist SHA, use-kbd shows absent rows as `default: <defaultRaw> · <defaultLabel>`, falling back to the decoded value as it does now. Tell the use-kbd session the SHA.
+
+## Implementation
+
+- **`Param.encodeExplicit?: (value: T) => Encoded`:** `encode` without omitting the default. It returns `string | undefined`, not `string`: `undefined` for a value whose only URL form is absence (`stringParam()`'s `undefined`, `boolParam`'s `false`).
+- **Implemented for:**
+  - `stringParam`, `defStringParam`, `intParam`, `enumParam`
+  - `stringsParam`, `numberArrayParam`
+  - `paginationParam` (`'0'`)
+  - `codeParam`, `codesParam` (path's default → `we`)
+  - the four `floatParam` encodings
+  - `flagPackParam` (`''`)
+  - `numberTupleParam`, so `llzParam` and `bboxParam`, which return it directly. `numberTupleParam` also gained `accepts`: some field parses.
+- **Not implemented:**
+  - `pointParam` and `viewStateParam`: they wrap a tuple with their own null handling.
+  - binary, dates, tag filter.
+  - `boolParam` and the opt params: their default is absence.
+- **Every implementation round-trips:** `decode(encodeExplicit(default))` equals the default, `accepts` it, and so `classifyParam` reports it stale with no `canonical`.
+- **Reflection:**
+  - `defaultRaw` (single-value params) is `defaultEncoded ?? param.encodeExplicit?.(param.decode(undefined))`.
+  - `defaultLabel` is `values[defaultRaw]`, own properties only, as for `valueLabel`.
+  - Multi params get neither: their defaults are empty lists, with no URL form.
+- **Tests:**
+  - `src/diagnostics.test.tsx` "encodeExplicit": per codec, the exact explicit form; it decodes to the default, is accepted, and classifies stale.
+  - `src/reflect.test.ts`: the absent `codeParam` row, as one equality (`defaultRaw: '1h'`, `defaultLabel: 'Peak hour'`); a param that writes its default; one with no explicit form.
+  - 20 tests fail without the implementation.

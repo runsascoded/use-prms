@@ -553,10 +553,8 @@ export function floatParam(optsOrDefault: number | FloatParamOptions = 0): Param
 function createLosslessBase64Param(defaultValue: number, alphabet?: Alphabet): Param<number> {
   const opts = alphabet ? { alphabet } : undefined
   return {
-    encode: (value) => {
-      if (value === defaultValue) return undefined
-      return base64Encode(floatToBytes(value), opts)
-    },
+    encode: (value) => value === defaultValue ? undefined : base64Encode(floatToBytes(value), opts),
+    encodeExplicit: (value) => base64Encode(floatToBytes(value), opts),
     ...parseOr(defaultValue, raw => {
       try {
         return bytesToFloat(base64Decode(raw, opts))
@@ -572,13 +570,14 @@ function createLosslessBase64Param(defaultValue: number, alphabet?: Alphabet): P
  */
 function createLossyBase64Param(defaultValue: number, scheme: PrecisionScheme, alphabet?: Alphabet): Param<number> {
   const opts = alphabet ? { alphabet } : undefined
+  const write = (value: number) => {
+    const buf = new BitBuffer()
+    buf.encodeFixedPoints([value], scheme)
+    return buf.toBase64(opts)
+  }
   return {
-    encode: (value) => {
-      if (value === defaultValue) return undefined
-      const buf = new BitBuffer()
-      buf.encodeFixedPoints([value], scheme)
-      return buf.toBase64(opts)
-    },
+    encode: (value) => value === defaultValue ? undefined : write(value),
+    encodeExplicit: (value) => write(value),
     ...parseOr(defaultValue, raw => {
       try {
         const buf = BitBuffer.fromBase64(raw, opts)
@@ -602,10 +601,8 @@ function parseNumber(raw: string): number | undefined {
  */
 function createFullStringParam(defaultValue: number): Param<number> {
   return {
-    encode: (value) => {
-      if (value === defaultValue) return undefined
-      return value.toString()
-    },
+    encode: (value) => value === defaultValue ? undefined : value.toString(),
+    encodeExplicit: (value) => value.toString(),
     ...parseOr(defaultValue, parseNumber),
   }
 }
@@ -616,12 +613,10 @@ function createFullStringParam(defaultValue: number): Param<number> {
 function createTruncatedStringParam(defaultValue: number, decimals: number): Param<number> {
   const multiplier = Math.pow(10, decimals)
 
+  const write = (value: number) => (Math.round(value * multiplier) / multiplier).toFixed(decimals)
   return {
-    encode: (value) => {
-      if (value === defaultValue) return undefined
-      const truncated = Math.round(value * multiplier) / multiplier
-      return truncated.toFixed(decimals)
-    },
+    encode: (value) => value === defaultValue ? undefined : write(value),
+    encodeExplicit: write,
     ...parseOr(defaultValue, parseNumber),
   }
 }

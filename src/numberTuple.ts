@@ -7,6 +7,7 @@
  */
 
 import type { Param } from './types.js'
+import { parseOr } from './parse.js'
 
 /**
  * Encoding for a single number field within a tuple. Exactly one of
@@ -179,24 +180,29 @@ export function numberTupleParam<T extends object>(opts: NumberTupleParamOptions
 
   const defaultEncoded = format(def)
 
+  /** The fields `s` sets over the default; `undefined` when it sets none. */
+  function parse(s: string): T | undefined {
+    const parts = parseSignedParts(s, delimiter, signDelim)
+    let result: T = def
+    let any = false
+    for (let i = 0; i < fields.length; i++) {
+      const raw = parts[i]
+      if (raw === undefined) continue
+      const n = parseFloat(raw)
+      if (isNaN(n)) continue
+      result = setPath(result, fields[i].path, n)
+      any = true
+    }
+    return any ? result : undefined
+  }
+
   return {
     encode(v: T): string | undefined {
       const enc = format(v)
       if (omitDefault && enc === defaultEncoded) return undefined
       return enc
     },
-    decode(s: string | undefined): T {
-      if (s === undefined || s === '') return def
-      const parts = parseSignedParts(s, delimiter, signDelim)
-      let result: T = def
-      for (let i = 0; i < fields.length; i++) {
-        const raw = parts[i]
-        if (raw === undefined) continue
-        const n = parseFloat(raw)
-        if (isNaN(n)) continue
-        result = setPath(result, fields[i].path, n)
-      }
-      return result
-    },
+    encodeExplicit: format,
+    ...parseOr(def, parse),
   }
 }

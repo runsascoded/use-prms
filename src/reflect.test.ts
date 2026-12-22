@@ -8,6 +8,7 @@ import {
   codeParam,
   describeParams,
   multiStringParam,
+  stringParam,
   onReflectionChange,
   reflectParams,
   reflectUnknown,
@@ -121,5 +122,34 @@ describe('defaults', () => {
     expect(rowFor('tag').atDefault).toBe(true)
     window.history.replaceState({}, '', '/?tag=a')
     expect(rowFor('tag').atDefault).toBe(false)
+  })
+})
+
+describe('an absent param\'s default as a URL value', () => {
+  it('`defaultRaw` (from `encodeExplicit`) and its `values` label', () => {
+    const hours = codeParam('peak_1hr', { peak_1hr: '1h', all_day: 'd' })
+    const values = { '1h': 'Peak hour', d: 'All day' }
+    renderHook(() => useUrlState('h', hours, { describe: { label: 'Hours', values } }))
+    expect(rowFor('h')).toEqual({
+      key: 'h',
+      keys: ['h'],
+      strategy: 'query',
+      param: hours,
+      multi: false,
+      label: 'Hours',
+      values,
+      refs: 1,
+      state: 'absent',
+      value: 'peak_1hr',
+      atDefault: true,
+      defaultRaw: '1h',
+      defaultLabel: 'Peak hour',
+    })
+  })
+
+  it('a param that writes its default reports that; one with no explicit form, none', () => {
+    renderHook(() => useUrlState('n', { encode: (v: number) => String(v), decode: (e?: string) => Number(e ?? 7) }))
+    renderHook(() => useUrlState('q', stringParam()))
+    expect([rowFor('n').defaultRaw, rowFor('q').defaultRaw]).toEqual(['7', undefined])
   })
 })

@@ -18,6 +18,9 @@ import {
   floatParam,
   paginationParam,
   flagPackParam,
+  defStringParam,
+  stringsParam,
+  numberArrayParam,
   type Param,
   type ParamDiagnostic,
 } from './index.js'
@@ -122,6 +125,42 @@ describe('classifyParam: a default written out vs a malformed value', () => {
     // Not accepted ⇒ the value fell back to the default.
     if (param.accepts && !param.accepts(raw)) expect(param.decode(raw)).toEqual(param.decode(undefined))
     warn.mockRestore()
+  })
+})
+
+describe('encodeExplicit: the default written out', () => {
+  const DAYS = ['weekday', 'saturday', 'sunday', 'holiday'] as const
+  const cases: [string, Param<any>, string][] = [
+    ["stringParam('a')", stringParam('a'), 'a'],
+    ["defStringParam('a')", defStringParam('a'), 'a'],
+    ['intParam(0)', intParam(0), '0'],
+    ["enumParam('light')", enumParam('light', ['light', 'dark']), 'light'],
+    ["stringsParam(['x', 'y'])", stringsParam(['x', 'y']), 'x y'],
+    ['stringsParam()', stringsParam(), ''],
+    ['numberArrayParam([1, 2.5])', numberArrayParam([1, 2.5]), '1,2.5'],
+    ['paginationParam(20)', paginationParam(20), '0'],
+    ["codeParam('peak_1hr')", codeParam('peak_1hr', { peak_1hr: '1h', all_day: 'd' }), '1h'],
+    ['codesParam (all)', codesParam(['a', 'b'], { a: 'a', b: 'b' }), 'ab'],
+    ['codesParam (default + group)', codesParam(DAYS, { weekday: 'w', saturday: 's', sunday: 'u', holiday: 'h' }, {
+      default: ['weekday', 'saturday', 'sunday'], groups: { e: ['saturday', 'sunday'] },
+    }), 'we'],
+    ['floatParam(1)', floatParam(1), floatParam(0).encode(1)!],
+    ['floatParam(0.5, exp/mant)', floatParam({ default: 0.5, exp: 5, mant: 22 }), floatParam({ default: 0, exp: 5, mant: 22 }).encode(0.5)!],
+    ["floatParam(1.5, 'string')", floatParam({ default: 1.5, encoding: 'string' }), '1.5'],
+    ["floatParam(1.25, 'string', 2 decimals)", floatParam({ default: 1.25, encoding: 'string', decimals: 2 }), '1.25'],
+    ['flagPackParam', flagPackParam({ Z: false, H: true }), ''],
+    ['llzParam', llzParam({ default: { lat: 40.7, lng: -74, zoom: 12 } }), '40.7000-74.0000 12.00'],
+  ]
+  it.each(cases)('%s → %j: decodes to the default, accepted, so stale', (_name, param, explicit) => {
+    const dflt = param.decode(undefined)
+    expect(param.encodeExplicit!(dflt)).toBe(explicit)
+    expect(param.decode(explicit)).toEqual(dflt)
+    expect(param.accepts!(explicit)).toBe(true)
+    expect(classifyParam(param, explicit)).toEqual({ state: 'stale', raw: explicit, canonical: undefined })
+  })
+
+  it('is undefined for a value whose only form is absence', () => {
+    expect(stringParam().encodeExplicit!(undefined)).toBeUndefined()
   })
 })
 

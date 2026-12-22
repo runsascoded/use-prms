@@ -18,6 +18,7 @@ export function stringParam(init?: string): Param<string | undefined> {
     encode: (value) => value === init ? undefined : value,
     decode: (encoded) => encoded === undefined ? init : encoded,
     accepts: always,
+    encodeExplicit: (value) => value,
   }
 }
 
@@ -30,6 +31,7 @@ export function defStringParam(init: string): Param<string> {
     encode: (value) => value === init ? undefined : value,
     decode: (encoded) => encoded ?? init,
     accepts: always,
+    encodeExplicit: (value) => value,
   }
 }
 
@@ -51,6 +53,7 @@ export const boolParam: Param<boolean> = {
 export function intParam(init: number): Param<number> {
   return {
     encode: (value) => value === init ? undefined : value.toString(),
+    encodeExplicit: (value) => value.toString(),
     ...parseOr(init, raw => {
       const parsed = parseInt(raw, 10)
       return isNaN(parsed) ? undefined : parsed
@@ -100,6 +103,7 @@ export function enumParam<T extends string>(
       return encoded as T
     },
     accepts: (encoded) => validSet.has(encoded as T),
+    encodeExplicit: (value) => validSet.has(value) ? value : undefined,
   }
 }
 
@@ -126,6 +130,7 @@ export function stringsParam(
       return encoded.split(delimiter)
     },
     accepts: always,
+    encodeExplicit: (values) => values.join(delimiter),
   }
 }
 
@@ -149,6 +154,7 @@ export function numberArrayParam(init: number[] = []): Param<number[]> {
       return encoded.split(',').map(v => parseFloat(v))
     },
     accepts: always,
+    encodeExplicit: (values) => values.map(v => v.toString()).join(','),
   }
 }
 
@@ -171,13 +177,15 @@ export function paginationParam(
   defaultPageSize: number,
   validPageSizes?: readonly number[],
 ): Param<Pagination> {
+  const encode = ({ offset, pageSize }: Pagination): Encoded => {
+    if (offset === 0 && pageSize === defaultPageSize) return undefined
+    if (offset === 0) return ` ${pageSize}` // Space prefix → +pageSize in URL
+    if (pageSize === defaultPageSize) return String(offset)
+    return `${offset} ${pageSize}` // Space encodes as + in URL
+  }
   return {
-    encode: ({ offset, pageSize }) => {
-      if (offset === 0 && pageSize === defaultPageSize) return undefined
-      if (offset === 0) return ` ${pageSize}` // Space prefix → +pageSize in URL
-      if (pageSize === defaultPageSize) return String(offset)
-      return `${offset} ${pageSize}` // Space encodes as + in URL
-    },
+    encode,
+    encodeExplicit: (value) => encode(value) ?? '0',
     decode: (encoded) => {
       if (!encoded) return { offset: 0, pageSize: defaultPageSize }
       const parts = encoded.split(' ') // URL + decodes to space
@@ -242,6 +250,7 @@ export function codeParam<T extends string>(
       return codeToValue.get(encoded) ?? init
     },
     accepts: (encoded) => codeToValue.has(encoded),
+    encodeExplicit: (value) => valueToCode.get(value) ?? value,
   }
 }
 
@@ -323,24 +332,26 @@ export function codesParam<T extends string>(
     return set.size === dfltSet.size && [...set].every(v => dfltSet.has(v))
   }
 
-  return {
-    encode: (values) => {
-      if (isDefault(values)) return undefined
-      const selected = canonical(values)
-      const set = new Set(selected)
-      const codes: string[] = []
-      for (const v of selected) {
-        const group = groupOf.get(v)
-        const members = group === undefined ? undefined : groupMembers.get(group)!
-        if (members && members.every(m => set.has(m))) {
-          // The whole group: its code, in its first member's place.
-          if (members[0] === v) codes.push(group!)
-        } else {
-          codes.push(valueToCode.get(v) ?? v)
-        }
+  const write = (values: readonly T[]): string => {
+    const selected = canonical(values)
+    const set = new Set(selected)
+    const codes: string[] = []
+    for (const v of selected) {
+      const group = groupOf.get(v)
+      const members = group === undefined ? undefined : groupMembers.get(group)!
+      if (members && members.every(m => set.has(m))) {
+        // The whole group: its code, in its first member's place.
+        if (members[0] === v) codes.push(group!)
+      } else {
+        codes.push(valueToCode.get(v) ?? v)
       }
-      return codes.join(separator)
-    },
+    }
+    return codes.join(separator)
+  }
+
+  return {
+    encode: (values) => isDefault(values) ? undefined : write(values),
+    encodeExplicit: write,
     decode: (encoded) => {
       if (encoded === undefined) return canonical(dflt)
       if (encoded === '') return []

@@ -53,15 +53,19 @@ export function flagPackParam<S extends FlagPackSpec>(
   const known = new Set<string>(orderedKeys)
   const defaults = { ...spec } as FlagPackValues<S>
 
+  function encode(values: FlagPackValues<S>): string | undefined {
+    const parts: string[] = []
+    for (const key of orderedKeys) {
+      if (values[key] !== spec[key]) parts.push(key)
+    }
+    if (parts.length === 0) return undefined
+    return parts.join('')
+  }
+
   return {
-    encode(values: FlagPackValues<S>): string | undefined {
-      const parts: string[] = []
-      for (const key of orderedKeys) {
-        if (values[key] !== spec[key]) parts.push(key)
-      }
-      if (parts.length === 0) return undefined
-      return parts.join('')
-    },
+    encode,
+    // The defaults written out are an empty pack.
+    encodeExplicit: (values) => encode(values) ?? '',
     decode(encoded: string | undefined): FlagPackValues<S> {
       return scan(encoded).out
     },

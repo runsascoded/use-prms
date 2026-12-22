@@ -214,7 +214,7 @@ const [date, setDate] = useUrlState('d', dateParam)
 // ?d=251123 → Date(2025, 10, 23)
 ```
 
-When `decode` falls back to a default for a value it can't parse, also give the param `accepts(encoded)`: whether `decode` takes its value from `encoded`. [Diagnostics](#diagnostics) and [reflection](#reflection) use it to tell an unreadable value (malformed) from the default written out (`?c=0` for `intParam(0)`: stale, and redundant). The built-in params have it, except `binaryParam`/`base64Param`, `pointParam`, `llzParam`, `viewStateParam`, `bboxParam`, `datesParam`, `tagFilterParam` and `numberTupleParam`. Params whose default is absence (`optIntParam`, `optFloatParam`) don't need it.
+When `decode` falls back to a default for a value it can't parse, also give the param `accepts(encoded)`: whether `decode` takes its value from `encoded`. [Diagnostics](#diagnostics) and [reflection](#reflection) use it to tell an unreadable value (malformed) from the default written out (`?c=0` for `intParam(0)`: stale, and redundant). Likewise `encodeExplicit(value)`: `encode` without omitting the default, which reflection uses to show an absent param's default as a URL value. The built-in params have both, except `binaryParam`/`base64Param`, `pointParam`, `viewStateParam`, `datesParam` and `tagFilterParam`. Params whose default is absence (`boolParam`, `optIntParam`, `optFloatParam`) don't need them.
 
 ## Batch Updates <a id="batch"></a>
 
@@ -732,7 +732,7 @@ reflectUnknown()  // → [{ key, raw }]  (URL keys nothing registered)
 const { params, unknown } = useParamReflection()
 ```
 
-Each `ParamReflection` carries the param's live classification (`absent` / `canonical` / `stale` / `malformed`, the same axis as `classifyParam`), its decoded `value`, the `raw` URL value, the `canonical` form it would normalize to, and `atDefault` (whether `value` is the default). So a row tells apart a default that's absent (`absent`), written out (`stale` with no `canonical`: redundant), or fallen back to from an unreadable value (`malformed`). For a whole-app catalogue of keys — including ones not currently mounted (they reflect with `refs: 0`) — register metadata once with `describeParams({ c: { label: 'Count', param: intParam(0) } })`; a live hook of the same key merges over it (the hook wins, the catalogue fills gaps). With `describe.values`, a row also has the URL value's `valueLabel` (`valueLabels` for a multi param, one per value). The section spy registers its own param (in param mode), labeled "Section", with each section's title as its value label. See the [demo](https://prms.rbw.sh/#section-reflection) for a panel built entirely from this API.
+Each `ParamReflection` carries the param's live classification (`absent` / `canonical` / `stale` / `malformed`, the same axis as `classifyParam`), its decoded `value`, the `raw` URL value, the `canonical` form it would normalize to, and `atDefault` (whether `value` is the default). So a row tells apart a default that's absent (`absent`), written out (`stale` with no `canonical`: redundant), or fallen back to from an unreadable value (`malformed`). `defaultRaw` is the default's URL form (via `encodeExplicit`), and `defaultLabel` its `values` label, so an absent row can show `default: 1h · Peak hour`. For a whole-app catalogue of keys — including ones not currently mounted (they reflect with `refs: 0`) — register metadata once with `describeParams({ c: { label: 'Count', param: intParam(0) } })`; a live hook of the same key merges over it (the hook wins, the catalogue fills gaps). With `describe.values`, a row also has the URL value's `valueLabel` (`valueLabels` for a multi param, one per value). The section spy registers its own param (in param mode), labeled "Section", with each section's title as its value label. See the [demo](https://prms.rbw.sh/#section-reflection) for a panel built entirely from this API.
 
 **For toolkits.** Loading use-prms publishes a `ReflectionHandle` at `globalThis[Symbol.for('use-prms.reflection')]`: `{ version: 1, reflectParams, reflectUnknown, onReflectionChange }`. A toolkit (e.g. a command palette's "URL parameters" view) can read an app's params through it without depending on use-prms. Every copy of use-prms in a page shares one registry, kept on `globalThis` too: each entry point (`use-prms`, `use-prms/sections`, …) bundles its own copy, and an app can end up with two versions. The first copy's handle stays, and sees every copy's params. Pass `strategy` (`'query'` and/or `'hash'`) when calling it: its default is the publishing copy's, which may not be the app's.
 
@@ -889,6 +889,8 @@ type Param<T> = {
   decode: (encoded: string | undefined) => T
   /** Whether `decode` takes its value from `encoded` (vs falling back to the default); see Custom Params. */
   accepts?: (encoded: string) => boolean
+  /** `encode`, without omitting the default. */
+  encodeExplicit?: (value: T) => string | undefined
 }
 ```
 

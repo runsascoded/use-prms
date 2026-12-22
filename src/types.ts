@@ -26,4 +26,11 @@ export type Param<T> = {
    * the default counts as malformed.
    */
   accepts?: (encoded: string) => boolean
+  /**
+   * `encode` without omitting the default: the URL form of any value, the default included (`'0'` for
+   * `intParam(0)`'s 0). `undefined` for a value whose only form is absence (`boolParam`'s false). Optional;
+   * reflection uses it to show an absent param's default as a URL value (`defaultRaw`). Round-trips through
+   * `decode`, and `accepts` it.
+   */
+  encodeExplicit?: (value: T) => Encoded
 }

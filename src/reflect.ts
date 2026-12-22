@@ -10,6 +10,7 @@
 
 import { getDefaultStrategy, queryStrategy, hashStrategy } from './strategies.js'
 import { classifyParam } from './diagnostics.js'
+import type { Param } from './types.js'
 import {
   catalogueRegistrations,
   liveRegistrations,
@@ -40,6 +41,13 @@ export interface ParamReflection extends ParamRegistration {
   valueLabel?: string
   /** For a multi param with `values`: each URL value's label (`undefined` where it has none). */
   valueLabels?: (string | undefined)[]
+  /**
+   * The default's URL form, to show what an absent param means: `defaultEncoded`, else
+   * `param.encodeExplicit(default)` (`'0'` for `intParam(0)`). Single-value params only.
+   */
+  defaultRaw?: string
+  /** `values[defaultRaw]`: the default's label, when the param has one. */
+  defaultLabel?: string
 }
 
 const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
@@ -98,6 +106,8 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
     const values = L?.values ?? C?.values
     let valueLabel: string | undefined
     let valueLabels: (string | undefined)[] | undefined
+    let defaultRaw: string | undefined
+    let defaultLabel: string | undefined
 
     if (base.multi) {
       const arr = urlParams[liveKey] ?? []
@@ -116,6 +126,9 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
       if (c.state !== 'absent') raw = c.raw
       if (values && enc !== undefined) valueLabel = labelOf(values, enc)
       if (c.state === 'stale' || c.state === 'malformed') canonical = c.canonical
+      const param = base.param as Param<unknown>
+      defaultRaw = base.defaultEncoded ?? param.encodeExplicit?.(param.decode(undefined))
+      if (values && defaultRaw !== undefined) defaultLabel = labelOf(values, defaultRaw)
     }
 
     out.push({
@@ -139,6 +152,8 @@ export function reflectParams(opts: ReflectOptions = {}): ParamReflection[] {
       atDefault,
       ...(valueLabel !== undefined && { valueLabel }),
       ...(valueLabels !== undefined && { valueLabels }),
+      ...(defaultRaw !== undefined && { defaultRaw }),
+      ...(defaultLabel !== undefined && { defaultLabel }),
     })
   }
   return out
