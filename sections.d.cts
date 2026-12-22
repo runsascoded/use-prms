@@ -1,4 +1,5 @@
 import { ReactNode, ReactElement } from 'react';
+import { i as ParamDescribe } from './registry-Di7hU6LA.cjs';
 
 /**
  * Pure navigation/scroll decisions for the section spy — no DOM state beyond
@@ -137,6 +138,14 @@ interface SectionSpyOptions {
     deps?: readonly unknown[];
     /** Router adapter. Default {@link useWindowNav}. */
     nav?: NavSource;
+    /**
+     * Section titles by id. In param mode the spy registers its key with the
+     * reflection registry, labeling each section's value with its title (else its
+     * id), so a reflection panel can say what `?s=f` names.
+     */
+    titles?: Record<string, string>;
+    /** The section param's reflection copy (param mode). `label` defaults to "Section". */
+    describe?: Omit<ParamDescribe, 'values'>;
 }
 /** The section currently named in the URL (or `''`), as a store: re-renders only when it changes, never per scroll frame. */
 declare function useSectionInView(): string;

@@ -1770,9 +1770,16 @@ function cleanUrl(params, policy = {}, strategy = getDefaultStrategy()) {
 function strategyName(strategy) {
   return strategy === hashStrategy ? "hash" : "query";
 }
-var live = /* @__PURE__ */ new Map();
-var catalogue = /* @__PURE__ */ new Map();
-var listeners = /* @__PURE__ */ new Set();
+var REGISTRY_KEY = Symbol.for("use-prms.registry");
+function sharedState() {
+  const g2 = globalThis;
+  const existing = g2[REGISTRY_KEY];
+  if (existing?.version === 1) return existing;
+  const state = { version: 1, live: /* @__PURE__ */ new Map(), catalogue: /* @__PURE__ */ new Map(), listeners: /* @__PURE__ */ new Set() };
+  if (!existing) g2[REGISTRY_KEY] = state;
+  return state;
+}
+var { live, catalogue, listeners } = sharedState();
 var idOf = (strategy, key) => `${strategy}::${key}`;
 function notify() {
   for (const cb of listeners) cb();
@@ -1807,6 +1814,7 @@ function registerParam(input) {
       label: input.label,
       description: input.description,
       examples: input.examples,
+      values: input.values,
       defaultEncoded: defaultEncodedOf(input),
       refs: 1
     });
@@ -1838,6 +1846,7 @@ function describeParams(entries, opts = {}) {
       label: meta.label,
       description: meta.description,
       examples: meta.examples,
+      values: meta.values,
       defaultEncoded: meta.param ? defaultEncodedOf({ key, strategy, param, multi: meta.multi }) : void 0,
       refs: 0
     });
@@ -1865,6 +1874,104 @@ function __resetRegistry() {
   live.clear();
   catalogue.clear();
   notify();
+}
+
+// src/reflect.ts
+function resolveStrategy(opts) {
+  return opts.strategy ?? strategyName(getDefaultStrategy());
+}
+function parseFor(strategy) {
+  return (strategy === "hash" ? hashStrategy : queryStrategy).parse();
+}
+function reflectParams(opts = {}) {
+  const strategy = resolveStrategy(opts);
+  const urlParams = parseFor(strategy);
+  const merged = /* @__PURE__ */ new Map();
+  for (const e of liveRegistrations(strategy)) {
+    (merged.get(e.key) ?? merged.set(e.key, {}).get(e.key)).live = e;
+  }
+  for (const e of catalogueRegistrations(strategy)) {
+    (merged.get(e.key) ?? merged.set(e.key, {}).get(e.key)).cat = e;
+  }
+  const out = [];
+  for (const [key, { live: L, cat: C }] of merged) {
+    const base = L ?? C;
+    const keys = base.keys;
+    const isAlias = keys.length > 1;
+    const liveKey = isAlias ? keys.find((k) => urlParams[k] !== void 0) ?? keys[0] : key;
+    const decodeParam = base.aliasParams?.[liveKey] ?? base.param;
+    let state;
+    let raw;
+    let canonical;
+    let value;
+    const values = L?.values ?? C?.values;
+    let valueLabel;
+    let valueLabels;
+    if (base.multi) {
+      const arr = urlParams[liveKey] ?? [];
+      raw = arr.length ? arr.join(",") : void 0;
+      value = decodeParam.decode(arr);
+      state = arr.length ? "canonical" : "absent";
+      if (values && arr.length) valueLabels = arr.map((v) => labelOf(values, v));
+    } else {
+      const enc = urlParams[liveKey]?.[0];
+      const c = classifyParam(decodeParam, enc);
+      state = c.state;
+      value = decodeParam.decode(enc);
+      if (c.state !== "absent") raw = c.raw;
+      if (values && enc !== void 0) valueLabel = labelOf(values, enc);
+      if (c.state === "stale" || c.state === "malformed") canonical = c.canonical;
+    }
+    out.push({
+      key,
+      keys,
+      strategy,
+      param: base.param,
+      aliasParams: base.aliasParams,
+      multi: base.multi,
+      label: L?.label ?? C?.label,
+      description: L?.description ?? C?.description,
+      examples: L?.examples ?? C?.examples,
+      values,
+      defaultEncoded: base.defaultEncoded,
+      refs: L?.refs ?? 0,
+      ...isAlias && { liveKey },
+      state,
+      ...raw !== void 0 && { raw },
+      ...canonical !== void 0 && { canonical },
+      value,
+      ...valueLabel !== void 0 && { valueLabel },
+      ...valueLabels !== void 0 && { valueLabels }
+    });
+  }
+  return out;
+}
+function reflectUnknown(opts = {}) {
+  const strategy = resolveStrategy(opts);
+  const urlParams = parseFor(strategy);
+  const known = /* @__PURE__ */ new Set();
+  for (const e of liveRegistrations(strategy)) for (const k of e.keys) known.add(k);
+  for (const e of catalogueRegistrations(strategy)) for (const k of e.keys) known.add(k);
+  return Object.keys(urlParams).filter((k) => !known.has(k)).map((k) => ({ key: k, raw: (urlParams[k] ?? []).join(",") }));
+}
+function onReflectionChange(cb) {
+  const unRegistry = onRegistryChange(cb);
+  const unQuery = queryStrategy.subscribe(cb);
+  const unHash = hashStrategy.subscribe(cb);
+  return () => {
+    unRegistry();
+    unQuery();
+    unHash();
+  };
+}
+function labelOf(values, v) {
+  return Object.prototype.hasOwnProperty.call(values, v) ? values[v] : void 0;
+}
+var REFLECTION_HANDLE_KEY = Symbol.for("use-prms.reflection");
+var g = globalThis;
+if (g[REFLECTION_HANDLE_KEY] === void 0) {
+  const handle = { version: 1, reflectParams, reflectUnknown, onReflectionChange };
+  g[REFLECTION_HANDLE_KEY] = handle;
 }
 
 // src/core.ts
@@ -1978,6 +2085,7 @@ exports.BASE64_CHARS = BASE64_CHARS;
 exports.BitBuffer = BitBuffer;
 exports.DEFAULT_TAG_CYCLE = DEFAULT_TAG_CYCLE;
 exports.PRECISION_SCHEMES = precisionSchemes;
+exports.REFLECTION_HANDLE_KEY = REFLECTION_HANDLE_KEY;
 exports.UrlBinding = UrlBinding;
 exports.__resetRegistry = __resetRegistry;
 exports.base64Decode = base64Decode;
@@ -2028,6 +2136,7 @@ exports.multiToSingle = multiToSingle;
 exports.notifyLocationChange = notifyLocationChange;
 exports.numberArrayParam = numberArrayParam;
 exports.numberTupleParam = numberTupleParam;
+exports.onReflectionChange = onReflectionChange;
 exports.onRegistryChange = onRegistryChange;
 exports.optFloatParam = optFloatParam;
 exports.optIntParam = optIntParam;
@@ -2038,6 +2147,8 @@ exports.parseSignedParts = parseSignedParts;
 exports.pointParam = pointParam;
 exports.precisionSchemes = precisionSchemes;
 exports.queryStrategy = queryStrategy;
+exports.reflectParams = reflectParams;
+exports.reflectUnknown = reflectUnknown;
 exports.registerParam = registerParam;
 exports.resolveAlphabet = resolveAlphabet;
 exports.resolvePrecision = resolvePrecision;

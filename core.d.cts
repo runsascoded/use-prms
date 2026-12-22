@@ -1,131 +1,5 @@
-/**
- * Fundamental, framework-free value ↔ URL types.
- *
- * Kept in a dependency leaf (no imports) so every codec and the `core`
- * barrel can import them without forming a cycle.
- */
-/**
- * Encodes a value to a URL query parameter string.
- * - undefined: parameter not present in URL
- * - "": valueless parameter (e.g., ?z)
- * - string: parameter with value (e.g., ?z=foo)
- */
-type Encoded = string | undefined;
-/**
- * A bidirectional converter between a typed value and its URL representation.
- */
-type Param<T> = {
-    encode: (value: T) => Encoded;
-    decode: (encoded: Encoded) => T;
-};
-
-/**
- * Multi-value parsing/serialization and location strategies (query vs hash).
- *
- * Framework-free: no React import. Part of the `use-prms/core` surface.
- */
-/**
- * Multi-value encoded representation
- * An array of strings representing multiple values for a single URL parameter key
- */
-type MultiEncoded = string[];
-/**
- * Location strategy interface for abstracting URL storage location
- * (query string vs hash fragment)
- */
-interface LocationStrategy {
-    /** Get raw string from location (for caching comparison) */
-    getRaw(): string;
-    /** Parse current location to multi-value params */
-    parse(): Record<string, MultiEncoded>;
-    /** Build URL string with updated params */
-    buildUrl(base: URL, params: Record<string, MultiEncoded>): string;
-    /** Subscribe to location changes, returns unsubscribe function */
-    subscribe(callback: () => void): () => void;
-}
-/**
- * Parse URL string to multi-value params
- * Each key maps to an array of all values for that key
- */
-declare function parseMultiParams(source: string | URLSearchParams): Record<string, MultiEncoded>;
-/**
- * Serialize multi-value params to URL string format
- * Repeated keys are serialized as separate entries: key=a&key=b
- * `,` `:` `/` `@` are written as is (see {@link unescapeLiterals}).
- */
-declare function serializeMultiParams(params: Record<string, MultiEncoded>): string;
-/**
- * Query string location strategy
- * Reads/writes to window.location.search
- */
-declare const queryStrategy: LocationStrategy;
-/**
- * Hash fragment location strategy
- * Reads/writes to window.location.hash
- * Hash is parsed as URLSearchParams format: #key=value&key2=value2
- */
-declare const hashStrategy: LocationStrategy;
-/**
- * Notify all use-prms hooks that the URL has changed.
- * Note: With the History API patch, this is rarely needed since pushState/replaceState
- * automatically trigger notifications. Use this for edge cases like direct location assignment.
- */
-declare function notifyLocationChange(): void;
-/**
- * Clear all URL params.
- * @param strategy - Which location to clear (query or hash), defaults to query
- */
-declare function clearParams(strategy?: 'query' | 'hash'): void;
-/**
- * Get the current default location strategy
- */
-declare function getDefaultStrategy(): LocationStrategy;
-/**
- * Set the default location strategy
- * Called by entry points (e.g., hash.ts sets this to hashStrategy)
- */
-declare function setDefaultStrategy(strategy: LocationStrategy): void;
-
-/**
- * Multi-value parameter types for handling repeated URL params
- * e.g., ?tag=a&tag=b&tag=c
- */
-
-/**
- * A bidirectional converter between a typed value and its multi-value URL representation.
- * Similar to Param<T> but works with string[] instead of string | undefined.
- */
-type MultiParam<T> = {
-    encode: (value: T) => MultiEncoded;
-    decode: (encoded: MultiEncoded) => T;
-};
-/**
- * Multi-value string array parameter.
- * Each string becomes a separate URL param with the same key.
- *
- * @example
- * // ?tag=a&tag=b&tag=c → ['a', 'b', 'c']
- * const [tags, setTags] = useMultiUrlState('tag', multiStringParam())
- */
-declare function multiStringParam(init?: string[]): MultiParam<string[]>;
-/**
- * Multi-value integer array parameter.
- * Each number becomes a separate URL param with the same key.
- *
- * @example
- * // ?id=1&id=2&id=3 → [1, 2, 3]
- * const [ids, setIds] = useMultiUrlState('id', multiIntParam())
- */
-declare function multiIntParam(init?: number[]): MultiParam<number[]>;
-/**
- * Multi-value float array parameter.
- * Each number becomes a separate URL param with the same key.
- *
- * @example
- * // ?val=1.5&val=2.7 → [1.5, 2.7]
- * const [vals, setVals] = useMultiUrlState('val', multiFloatParam())
- */
-declare function multiFloatParam(init?: number[]): MultiParam<number[]>;
+import { a as MultiEncoded, P as Param, M as MultiParam, L as LocationStrategy, j as ParamRegistration, S as StrategyName } from './registry-Di7hU6LA.cjs';
+export { E as Encoded, i as ParamDescribe, R as RegisterInput, k as RegistryState, _ as __resetRegistry, u as catalogueRegistrations, c as clearParams, l as describeParams, g as getDefaultStrategy, h as hashStrategy, t as liveRegistrations, e as multiFloatParam, d as multiIntParam, m as multiStringParam, n as notifyLocationChange, o as onRegistryChange, p as parseMultiParams, q as queryStrategy, r as registerParam, s as serializeMultiParams, b as setDefaultStrategy, f as strategyName } from './registry-Di7hU6LA.cjs';
 
 /**
  * Framework-free URL-state store.
@@ -1384,88 +1258,67 @@ interface CleanUrlPolicy<P extends Params = Params> {
 declare function cleanUrl<P extends Params>(params: P, policy?: CleanUrlPolicy<P>, strategy?: LocationStrategy): UrlDiagnostics;
 
 /**
- * A module-level registry of the params a running app has mounted, so a
- * host can reflect on its own URL — what each key means, which keys it
- * would honour, why a stale link decodes differently — without the
- * library dictating any UI. See `reflection.ts` for the read side.
+ * Reflection, the pure read side of the {@link registry}: what each
+ * registered param means and how the current URL maps onto it. The React
+ * hook over it is `useParamReflection` (`reflection.ts`).
  *
- * The registry is deliberately framework-agnostic (a `Map` plus a
- * listener set): the React hooks call `registerParam` on mount and the
- * returned disposer on unmount, but nothing here imports React.
+ * Loading this module also publishes {@link ReflectionHandle} at
+ * `globalThis[Symbol.for('use-prms.reflection')]`, so a toolkit (e.g. use-kbd)
+ * can surface an app's params without importing use-prms.
  */
 
-type StrategyName = 'query' | 'hash';
-/** Map a live `LocationStrategy` to its reflection name. */
-declare function strategyName(strategy: LocationStrategy): StrategyName;
-/** Human copy a caller attaches to a param via the `describe` hook option. */
-interface ParamDescribe {
-    /** Short label, e.g. "Diff window". Falls back to the key when absent. */
-    label?: string;
-    /** Longer copy. `string` in the pure layer; a host may pass a ReactNode. */
-    description?: unknown;
-    /** Example encodings a host can show, e.g. `['260916-2001-1d']`. */
-    examples?: string[];
+/** A registered param plus its live classification against the current URL. */
+interface ParamReflection extends ParamRegistration {
+    /** For an alias entry, which of `keys` the URL currently carries. */
+    liveKey?: string;
+    /** Classification of the URL value (as `classifyParam` / `UrlDiagnostics`). */
+    state: 'absent' | 'canonical' | 'stale' | 'malformed';
+    /** What the URL has (joined, for multi-value). */
+    raw?: string;
+    /** What it would normalize to, when `stale`/`malformed`. */
+    canonical?: string;
+    /** The decoded value. */
+    value: unknown;
+    /** `values[raw]`: the label of the URL's value, when the param has one. */
+    valueLabel?: string;
+    /** For a multi param with `values`: each URL value's label (`undefined` where it has none). */
+    valueLabels?: (string | undefined)[];
 }
-/** What a mounted hook (or a `describeParams` catalogue entry) registers. */
-interface ParamRegistration extends ParamDescribe {
-    /** Primary URL key (the canonical key, for an alias). */
+/** A URL key nothing registered, with its raw value. */
+interface UnknownParam {
     key: string;
-    /** Every URL key this entry claims — one, except aliases claim all. */
-    keys: string[];
-    strategy: StrategyName;
-    /** Encoder/decoder for canonical forms and classification. */
-    param: Param<unknown>;
-    /** Per-key decoders for an alias entry (canonical + alias keys). */
-    aliasParams?: Record<string, Param<unknown>>;
-    /** True for `useMultiUrlState` (repeated-key) params. */
-    multi: boolean;
-    /** `param.encode(param.decode(undefined))` — the "currently default" form. */
-    defaultEncoded: Encoded;
-    /** Mount count — the same key may be read by several components. */
-    refs: number;
+    raw: string;
 }
-/** Arguments to {@link registerParam}. */
-interface RegisterInput extends ParamDescribe {
-    key: string;
-    keys?: string[];
-    strategy: StrategyName;
-    param: Param<unknown>;
-    aliasParams?: Record<string, Param<unknown>>;
-    multi?: boolean;
-}
-/** Subscribe to registry mutations (register / unregister / describeParams). */
-declare function onRegistryChange(cb: () => void): () => void;
-/**
- * Register a mounted param. Returns a disposer to call on unmount.
- *
- * The same `(strategy, key)` registered by several components ref-counts:
- * the first registration's `param` and metadata are kept (a stable
- * identity for the key), and later registrations only bump `refs`. The
- * disposer is idempotent and drops the entry when `refs` hits zero.
- */
-declare function registerParam(input: RegisterInput): () => void;
-/**
- * Register descriptive metadata for keys with no mounted hook — a
- * whole-app catalogue. Entries reflect with `refs: 0` and are merged
- * under any live registration of the same key (the live entry wins;
- * catalogue fills in metadata the hook didn't supply). Pass a `param`
- * for a dormant entry to still classify against the URL (a `MultiParam`
- * with `multi: true`).
- *
- * Returns a disposer that removes the entries it added.
- */
-declare function describeParams(entries: Record<string, ParamDescribe & {
-    param?: Param<any> | MultiParam<any>;
-    multi?: boolean;
-}>, opts?: {
+interface ReflectOptions {
+    /** Which strategy's params to reflect. Defaults to the active default. */
     strategy?: StrategyName;
-}): () => void;
-/** Snapshot of all live registrations for a strategy (or all strategies). */
-declare function liveRegistrations(strategy?: StrategyName): ParamRegistration[];
-/** Snapshot of all catalogue entries for a strategy (or all strategies). */
-declare function catalogueRegistrations(strategy?: StrategyName): ParamRegistration[];
-/** Test-only: drop every live and catalogue registration. */
-declare function __resetRegistry(): void;
+}
+/**
+ * Every registered param for a strategy, each with its live classification.
+ * A live hook and a `describeParams` catalogue entry for the same key merge
+ * (the live entry wins; the catalogue fills in metadata it lacks).
+ */
+declare function reflectParams(opts?: ReflectOptions): ParamReflection[];
+/** The URL's keys nothing registered (query or catalogue), with raw values. */
+declare function reflectUnknown(opts?: ReflectOptions): UnknownParam[];
+/** Subscribe to registry mutations and URL navigations. */
+declare function onReflectionChange(cb: () => void): () => void;
+/**
+ * What `globalThis[Symbol.for('use-prms.reflection')]` holds. The first copy
+ * of use-prms to load publishes it and later copies leave it be; all copies
+ * share one registry, so any copy's handle sees every param.
+ *
+ * A reader should pass `strategy` (`'query'` and/or `'hash'`): the default is
+ * the publishing copy's default strategy, which may not be the app's.
+ */
+interface ReflectionHandle {
+    version: 1;
+    reflectParams: typeof reflectParams;
+    reflectUnknown: typeof reflectUnknown;
+    onReflectionChange: typeof onReflectionChange;
+}
+/** The `globalThis` key of the {@link ReflectionHandle}. */
+declare const REFLECTION_HANDLE_KEY: symbol;
 
 /**
  * `use-prms/core` — the framework-free surface.
@@ -1508,4 +1361,4 @@ declare function getCurrentParams(): Record<string, string | undefined>;
  */
 declare function updateUrl(params: Record<string, string | undefined>, push?: boolean): void;
 
-export { ALPHABETS, type Alphabet, type AlphabetName, BASE64_CHARS, type BBox, type BBoxParamOptions, type Base64Options, type BinaryParamOptions, BitBuffer, type CleanUrlPolicy, type CodeMap, DEFAULT_TAG_CYCLE, type DateOrGetter, type DatesParamOptions, type DeprecatedInfo, type DeprecatedMigration, type DeprecatedSpec, type Encoded, type FixedPoint, type FlagPackSpec, type FlagPackValues, type Float, type FloatEncoding, type FloatParamOptions, type InspectUrlOptions, type KeyedDiagnostic, type LLZ, type LLZParamOptions, type LocationStrategy, type MultiCodec, type MultiEncoded, type MultiParam, type NumberFieldEncoding, type NumberPath, type NumberTupleField, type NumberTupleParamOptions, precisionSchemes as PRECISION_SCHEMES, type Pagination, type Param, type ParamDescribe, type ParamDiagnostic, type ParamRegistration, type ParamValues, type Params, type Point, type PointParamOptions, type PrecisionScheme, type RegisterInput, type StrategyName, type TagDefaults, type TagFilterParamOptions, type TagFilters, type TagPrefixes, type TagState, UrlBinding, type UrlDiagnostics, type ViewState, type ViewStateParamOptions, type WriteOptions, __resetRegistry, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, catalogueRegistrations, classifyParam, cleanUrl, clearParams, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, describeParams, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getDefaultStrategy, getServerSnapshot, getUrlSnapshot, hashStrategy, inspectUrl, intParam, liveRegistrations, llzParam, multiCodec, multiFloatParam, multiIntParam, multiStringParam, multiToSingle, notifyLocationChange, numberArrayParam, numberTupleParam, onRegistryChange, optFloatParam, optIntParam, paginationParam, parseMultiParams, parseParams, parseSignedParts, pointParam, precisionSchemes, queryStrategy, registerParam, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeMultiParams, serializeParams, setDefaultStrategy, singleToMulti, strategyName, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams };
+export { ALPHABETS, type Alphabet, type AlphabetName, BASE64_CHARS, type BBox, type BBoxParamOptions, type Base64Options, type BinaryParamOptions, BitBuffer, type CleanUrlPolicy, type CodeMap, DEFAULT_TAG_CYCLE, type DateOrGetter, type DatesParamOptions, type DeprecatedInfo, type DeprecatedMigration, type DeprecatedSpec, type FixedPoint, type FlagPackSpec, type FlagPackValues, type Float, type FloatEncoding, type FloatParamOptions, type InspectUrlOptions, type KeyedDiagnostic, type LLZ, type LLZParamOptions, LocationStrategy, type MultiCodec, MultiEncoded, MultiParam, type NumberFieldEncoding, type NumberPath, type NumberTupleField, type NumberTupleParamOptions, precisionSchemes as PRECISION_SCHEMES, type Pagination, Param, type ParamDiagnostic, type ParamReflection, ParamRegistration, type ParamValues, type Params, type Point, type PointParamOptions, type PrecisionScheme, REFLECTION_HANDLE_KEY, type ReflectOptions, type ReflectionHandle, StrategyName, type TagDefaults, type TagFilterParamOptions, type TagFilters, type TagPrefixes, type TagState, type UnknownParam, UrlBinding, type UrlDiagnostics, type ViewState, type ViewStateParamOptions, type WriteOptions, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, classifyParam, cleanUrl, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getServerSnapshot, getUrlSnapshot, inspectUrl, intParam, llzParam, multiCodec, multiToSingle, numberArrayParam, numberTupleParam, onReflectionChange, optFloatParam, optIntParam, paginationParam, parseParams, parseSignedParts, pointParam, precisionSchemes, reflectParams, reflectUnknown, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeParams, singleToMulti, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams };

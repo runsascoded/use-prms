@@ -1,5 +1,7 @@
-import { ParamDiagnostic, ParamDescribe, Params, UrlDiagnostics, CleanUrlPolicy, Param, MultiParam, ParamRegistration, StrategyName } from './core.cjs';
-export { ALPHABETS, Alphabet, AlphabetName, BASE64_CHARS, BBox, BBoxParamOptions, Base64Options, BinaryParamOptions, BitBuffer, CodeMap, DEFAULT_TAG_CYCLE, DateOrGetter, DatesParamOptions, DeprecatedInfo, DeprecatedMigration, DeprecatedSpec, Encoded, FixedPoint, FlagPackSpec, FlagPackValues, Float, FloatEncoding, FloatParamOptions, InspectUrlOptions, KeyedDiagnostic, LLZ, LLZParamOptions, LocationStrategy, MultiCodec, MultiEncoded, NumberFieldEncoding, NumberPath, NumberTupleField, NumberTupleParamOptions, PRECISION_SCHEMES, Pagination, ParamValues, Point, PointParamOptions, PrecisionScheme, RegisterInput, TagDefaults, TagFilterParamOptions, TagFilters, TagPrefixes, TagState, UrlBinding, ViewState, ViewStateParamOptions, WriteOptions, __resetRegistry, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, catalogueRegistrations, classifyParam, cleanUrl, clearParams, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, describeParams, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getDefaultStrategy, getServerSnapshot, getUrlSnapshot, hashStrategy, inspectUrl, intParam, liveRegistrations, llzParam, multiCodec, multiFloatParam, multiIntParam, multiStringParam, multiToSingle, notifyLocationChange, numberArrayParam, numberTupleParam, onRegistryChange, optFloatParam, optIntParam, paginationParam, parseMultiParams, parseParams, parseSignedParts, pointParam, PRECISION_SCHEMES as precisionSchemes, queryStrategy, registerParam, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeMultiParams, serializeParams, setDefaultStrategy, singleToMulti, strategyName, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams } from './core.cjs';
+import { ParamDiagnostic, Params, UrlDiagnostics, CleanUrlPolicy, ReflectOptions, ParamReflection, UnknownParam } from './core.cjs';
+export { ALPHABETS, Alphabet, AlphabetName, BASE64_CHARS, BBox, BBoxParamOptions, Base64Options, BinaryParamOptions, BitBuffer, CodeMap, DEFAULT_TAG_CYCLE, DateOrGetter, DatesParamOptions, DeprecatedInfo, DeprecatedMigration, DeprecatedSpec, FixedPoint, FlagPackSpec, FlagPackValues, Float, FloatEncoding, FloatParamOptions, InspectUrlOptions, KeyedDiagnostic, LLZ, LLZParamOptions, MultiCodec, NumberFieldEncoding, NumberPath, NumberTupleField, NumberTupleParamOptions, PRECISION_SCHEMES, Pagination, ParamValues, Point, PointParamOptions, PrecisionScheme, REFLECTION_HANDLE_KEY, ReflectionHandle, TagDefaults, TagFilterParamOptions, TagFilters, TagPrefixes, TagState, UrlBinding, ViewState, ViewStateParamOptions, WriteOptions, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, classifyParam, cleanUrl, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getServerSnapshot, getUrlSnapshot, inspectUrl, intParam, llzParam, multiCodec, multiToSingle, numberArrayParam, numberTupleParam, onReflectionChange, optFloatParam, optIntParam, paginationParam, parseParams, parseSignedParts, pointParam, PRECISION_SCHEMES as precisionSchemes, reflectParams, reflectUnknown, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeParams, singleToMulti, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams } from './core.cjs';
+import { i as ParamDescribe, P as Param, M as MultiParam } from './registry-Di7hU6LA.cjs';
+export { E as Encoded, L as LocationStrategy, a as MultiEncoded, j as ParamRegistration, R as RegisterInput, k as RegistryState, S as StrategyName, _ as __resetRegistry, u as catalogueRegistrations, c as clearParams, l as describeParams, g as getDefaultStrategy, h as hashStrategy, t as liveRegistrations, e as multiFloatParam, d as multiIntParam, m as multiStringParam, n as notifyLocationChange, o as onRegistryChange, p as parseMultiParams, q as queryStrategy, r as registerParam, s as serializeMultiParams, b as setDefaultStrategy, f as strategyName } from './registry-Di7hU6LA.cjs';
 
 /**
  * React bindings for URL-parameter state.
@@ -267,43 +269,10 @@ interface AliasInput<T> {
 declare function useUrlAlias<T>(input: AliasInput<T>): [T | undefined, (v: T | undefined) => void];
 
 /**
- * Reflection: read the {@link registry} against the live URL so a host can
- * render what its params mean and how the current URL maps onto them. All
- * pure except {@link useParamReflection}, the React convenience wrapper.
+ * `useParamReflection`: the React hook over the pure reflection functions in
+ * `reflect.ts` (exported from `use-prms/core`).
  */
 
-/** A registered param plus its live classification against the current URL. */
-interface ParamReflection extends ParamRegistration {
-    /** For an alias entry, which of `keys` the URL currently carries. */
-    liveKey?: string;
-    /** Classification of the URL value (as `classifyParam` / `UrlDiagnostics`). */
-    state: 'absent' | 'canonical' | 'stale' | 'malformed';
-    /** What the URL has (joined, for multi-value). */
-    raw?: string;
-    /** What it would normalize to, when `stale`/`malformed`. */
-    canonical?: string;
-    /** The decoded value. */
-    value: unknown;
-}
-/** A URL key nothing registered, with its raw value. */
-interface UnknownParam {
-    key: string;
-    raw: string;
-}
-interface ReflectOptions {
-    /** Which strategy's params to reflect. Defaults to the active default. */
-    strategy?: StrategyName;
-}
-/**
- * Every registered param for a strategy, each with its live classification.
- * A live hook and a `describeParams` catalogue entry for the same key merge
- * (the live entry wins; the catalogue fills in metadata it lacks).
- */
-declare function reflectParams(opts?: ReflectOptions): ParamReflection[];
-/** The URL's keys nothing registered (query or catalogue), with raw values. */
-declare function reflectUnknown(opts?: ReflectOptions): UnknownParam[];
-/** Subscribe to registry mutations and URL navigations. */
-declare function onReflectionChange(cb: () => void): () => void;
 /**
  * React hook: the reflection of registered params + unknown keys,
  * re-rendering on hook mount/unmount and on URL navigation. Reads the
@@ -314,4 +283,4 @@ declare function useParamReflection(opts?: ReflectOptions): {
     unknown: UnknownParam[];
 };
 
-export { type AliasConflictMode, type AliasInput, type AliasMergeResult, CleanUrlPolicy, MultiParam, Param, ParamDescribe, ParamDiagnostic, type ParamReflection, ParamRegistration, Params, type ReflectOptions, StrategyName, type UnknownParam, UrlDiagnostics, type UseUrlStateOptions, type UseUrlStatesOptions, onReflectionChange, reflectParams, reflectUnknown, useMultiUrlState, useMultiUrlStates, useParamReflection, useUrlAlias, useUrlState, useUrlStates };
+export { type AliasConflictMode, type AliasInput, type AliasMergeResult, CleanUrlPolicy, MultiParam, Param, ParamDescribe, ParamDiagnostic, ParamReflection, Params, ReflectOptions, UnknownParam, UrlDiagnostics, type UseUrlStateOptions, type UseUrlStatesOptions, useMultiUrlState, useMultiUrlStates, useParamReflection, useUrlAlias, useUrlState, useUrlStates };
