@@ -148,7 +148,19 @@ const [regions, setRegions] = useUrlState('r', codesParam(
   { NYC: 'n', JC: 'j', HOB: 'h' }
 ))
 // ?r=nj → ["NYC", "JC"], omitted when all three selected
+
+// A default other than "all", and a code for a group of values
+const [dayTypes, setDayTypes] = useUrlState('d', codesParam(
+  ['weekday', 'saturday', 'sunday', 'holiday'],
+  { weekday: 'w', saturday: 's', sunday: 'u', holiday: 'h' },
+  { default: ['weekday', 'saturday', 'sunday'], groups: { e: ['saturday', 'sunday'] } },
+))
+// omitted for weekday + saturday + sunday; ?d=e → saturday + sunday;
+// ?d=ws → weekday + saturday (a partly selected group is written member by member);
+// ?d=weh → all four
 ```
+
+A `codesParam` value is a set: it decodes in `allValues` order and is written in that order, so a selection has one URL however it was made. Group codes must be one character unless a `separator` is given (the third argument also takes a separator string, as before).
 
 ### Pagination
 ```typescript
@@ -888,7 +900,7 @@ type MultiParam<T> = {
 | `stringsParam(init?, delim?)` | `Param<string[]>` | Delimiter-separated strings |
 | `numberArrayParam(init?)` | `Param<number[]>` | Comma-separated numbers |
 | `codeParam(init, codeMap)` | `Param<T>` | Enum with short URL codes |
-| `codesParam(allValues, codeMap, sep?)` | `Param<T[]>` | Multi-value with short codes |
+| `codesParam(allValues, codeMap, opts?)` | `Param<T[]>` | Multi-value with short codes; `opts`: separator, `default`, `groups` |
 | `paginationParam(defaultSize, validSizes?)` | `Param<Pagination>` | Offset + page size |
 | `numberTupleParam<T>(opts)` | `Param<T>` | Heterogeneous number tuple (typed dotted paths, decimals/sigfigs/int per field, signDelim) |
 | `llzParam(opts)` | `Param<LLZ>` | Lat/lng/zoom (+ optional pitch/bearing) |

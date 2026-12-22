@@ -65,3 +65,20 @@ Plus: decoding `hsw` gives weekday, saturday, holiday; a default that isn't "all
 ## Downstream
 
 When published, path replaces `dayTypesParam`'s body and `airportsParam`'s `allValues` workaround; hbt replaces `sectorsParam`; ctbk can name its day-of-week groups.
+
+## Implementation
+
+- `codesParam(allValues, codeMap, options?)`: `options` is a separator string as before, or `CodesParamOptions` (`separator`, `default`, `groups`), exported from `use-prms` and `use-prms/core`.
+- **Order:** decode and encode both use `allValues` order (then any other `codeMap` values), without an option. A selection has one URL whatever order it was clicked in. Existing URLs written in another order still decode (to the same set) and are classified stale. A permutation param (separate) is the tool for an order.
+- **Repeats** decode once (`esu` → saturday, sunday).
+- **Validation, at construction:**
+  - groups must be disjoint;
+  - a group's code can't be a value's code;
+  - without a separator, a group's code must be one character, since codes are split per character.
+
+  Each throws `codesParam: …`. `codeMap`'s own codes aren't checked, so existing callers can't start throwing.
+- **Tests:** `src/params.test.ts`: the spec's table (each row both ways), `hsw`, the `['EWR']` default, the options separator, canonical order, multi-character group codes with a separator, and the three validation errors. 12 fail with the old `codesParam`.
+- **Demo:** "Day types (default + group)" in the code-mapping section (`?dy`, path's day types), plus its row in the reflection panel. The code sample now passes real `allValues` (it showed `[]`).
+  - E2E (`params.spec.ts`): clicking through Holiday, Weekday, Sunday… writes `weh`, `eh`, `sh`, `s`, `e`, and finally omits the param.
+  - E2E: `/?dy=he` selects Saturday, Sunday and Holiday.
+- **README:** day-types example; set semantics; one-character group codes.

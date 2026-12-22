@@ -36,7 +36,7 @@ import {
   ParamsDemo,
   Theme, themes,
   Metric, metrics,
-  Region, regions, regionCodes,
+  Region, regions, regionCodes, dayTypesParam,
 } from './ParamsDemo'
 
 export function HashDemo() {
@@ -49,6 +49,7 @@ export function HashDemo() {
   const [page, setPage] = useUrlState('p', paginationParam(20, [10, 20, 50, 100]))
   const [metric, setMetric] = useUrlState('y', codeParam<Metric>('Rides', metrics))
   const [selectedRegions, setSelectedRegions] = useUrlState('rg', codesParam<Region>([...regions], regionCodes))
+  const [selectedDayTypes, setSelectedDayTypes] = useUrlState('dy', dayTypesParam)
   const [multiTags, setMultiTags] = useMultiUrlState('tag', multiStringParam())
   const [multiIds, setMultiIds] = useMultiUrlState('id', multiIntParam())
   const { values: batch, setValues: setBatch } = useUrlStates({
@@ -78,6 +79,7 @@ export function HashDemo() {
       page={page} setPage={setPage}
       metric={metric} setMetric={setMetric}
       selectedRegions={selectedRegions} setSelectedRegions={setSelectedRegions}
+      selectedDayTypes={selectedDayTypes} setSelectedDayTypes={setSelectedDayTypes}
       multiTags={multiTags} setMultiTags={setMultiTags}
       multiIds={multiIds} setMultiIds={setMultiIds}
       batch={batch} setBatch={setBatch}

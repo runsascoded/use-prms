@@ -86,6 +86,31 @@ test.describe('Query Params (/ route)', () => {
       await page.locator('.tag', { hasText: 'vue' }).click()
       await expect(page).toHaveURL('/')
     })
+
+    test('codes param: omitted at its default, a group written as one code, one URL per selection', async ({ page }) => {
+      const day = (name: string) => page.locator('.day-types .tag', { hasText: name })
+      const selected = page.locator('.day-types .tag.selected')
+      await expect(selected).toHaveText(['Weekday', 'Saturday', 'Sunday'])
+
+      await day('Holiday').click()
+      await expect(page).toHaveURL('/?dy=weh')
+      await day('Weekday').click()
+      await expect(page).toHaveURL('/?dy=eh')
+      await day('Sunday').click()
+      await expect(page).toHaveURL('/?dy=sh')
+      await day('Holiday').click()
+      await expect(page).toHaveURL('/?dy=s')
+      await day('Sunday').click()
+      await expect(page).toHaveURL('/?dy=e')
+      await day('Weekday').click()
+      await expect(page).toHaveURL('/')
+      await expect(selected).toHaveText(['Weekday', 'Saturday', 'Sunday'])
+    })
+
+    test('codes param reads codes in any order, a group code as its members', async ({ page }) => {
+      await page.goto('/?dy=he')
+      await expect(page.locator('.day-types .tag.selected')).toHaveText(['Saturday', 'Sunday', 'Holiday'])
+    })
   })
 
   test.describe('Reset button', () => {

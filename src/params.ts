@@ -230,43 +230,100 @@ export function codeParam<T extends string>(
   }
 }
 
+/** Options for `codesParam`. */
+export interface CodesParamOptions<T extends string> {
+  /** Delimiter between codes (default `''`: each code is one character). */
+  separator?: string
+  /** The selection the param omits from the URL (default: `allValues`). Compared as a set. */
+  default?: readonly T[]
+  /** Codes for sets of values, e.g. `{ e: ['saturday', 'sunday'] }`: written when every member is selected, read
+   *  back as all of them. Groups must be disjoint, and their codes distinct from `codeMap`'s. */
+  groups?: Record<string, readonly T[]>
+}
+
 /**
  * Multi-value parameter with short code mapping.
  * Maps full values to abbreviated codes for compact URLs.
- * Omitted from URL when all values are selected.
+ * Omitted from URL when the selection is the default (every value, unless `default` says otherwise).
  *
- * @param allValues - Array of all possible values (used to detect "all selected")
+ * Selections are sets: decoding returns values in `allValues` order, and encoding writes them in that order, so a
+ * selection has one URL whatever order it was made in.
+ *
+ * @param allValues - Every possible value, in canonical order
  * @param codeMap - Mapping from values to short codes
- * @param separator - Delimiter between codes (default: '' for most compact URLs)
+ * @param options - Separator string (default `''`, for the most compact URLs), or `CodesParamOptions`
  *
  * @example
- * // Regions: ?r=nj for NYC+JC, ?r=njh or omitted for all three
- * codesParam(['NYC', 'JC', 'HOB'], [['NYC', 'n'], ['JC', 'j'], ['HOB', 'h']])
- * // or with object syntax and custom separator:
- * codesParam(['NYC', 'JC', 'HOB'], { NYC: 'n', JC: 'j', HOB: 'h' }, ',')
+ * // Regions: ?r=nj for NYC+JC, omitted for all three
+ * codesParam(['NYC', 'JC', 'HOB'], { NYC: 'n', JC: 'j', HOB: 'h' })
+ * // Day types: omitted for weekday+saturday+sunday, `e` for saturday+sunday (?d=weh: all four)
+ * codesParam(DAY_TYPES, { weekday: 'w', saturday: 's', sunday: 'u', holiday: 'h' }, {
+ *   default: ['weekday', 'saturday', 'sunday'],
+ *   groups: { e: ['saturday', 'sunday'] },
+ * })
  */
 export function codesParam<T extends string>(
   allValues: readonly T[],
   codeMap: CodeMap<T>,
-  separator: string = '',
+  options: string | CodesParamOptions<T> = {},
 ): Param<T[]> {
+  const { separator = '', default: dflt = allValues, groups = {} } = typeof options === 'string' ? { separator: options } : options
   const entries = normalizeCodeMap(codeMap)
   const valueToCode = new Map(entries)
   const codeToValue = new Map(entries.map(([v, c]) => [c, v]))
 
+  // Canonical order: `allValues`', then any other `codeMap` values.
+  const rank = new Map<string, number>()
+  for (const v of [...allValues, ...entries.map(([v]) => v)]) if (!rank.has(v)) rank.set(v, rank.size)
+  const rankOf = (v: T) => rank.get(v) ?? rank.size
+  const canonical = (values: Iterable<T>): T[] => [...new Set(values)].sort((a, b) => rankOf(a) - rankOf(b))
+
+  const groupOf = new Map<T, string>()
+  const groupMembers = new Map<string, T[]>()
+  for (const [code, members] of Object.entries(groups)) {
+    if (codeToValue.has(code)) throw new Error(`codesParam: group code "${code}" is also a value's code`)
+    if (!separator && code.length !== 1) throw new Error(`codesParam: group code "${code}" must be one character (no separator)`)
+    for (const m of members) {
+      const other = groupOf.get(m)
+      if (other !== undefined) throw new Error(`codesParam: "${m}" is in groups "${other}" and "${code}"`)
+      groupOf.set(m, code)
+    }
+    groupMembers.set(code, canonical(members))
+  }
+
+  const dfltSet = new Set(dflt)
+  const isDefault = (values: readonly T[]) => {
+    const set = new Set(values)
+    return set.size === dfltSet.size && [...set].every(v => dfltSet.has(v))
+  }
+
   return {
     encode: (values) => {
-      // Omit when all values selected
-      if (values.length === allValues.length && allValues.every(v => values.includes(v))) {
-        return undefined
+      if (isDefault(values)) return undefined
+      const selected = canonical(values)
+      const set = new Set(selected)
+      const codes: string[] = []
+      for (const v of selected) {
+        const group = groupOf.get(v)
+        const members = group === undefined ? undefined : groupMembers.get(group)!
+        if (members && members.every(m => set.has(m))) {
+          // The whole group: its code, in its first member's place.
+          if (members[0] === v) codes.push(group!)
+        } else {
+          codes.push(valueToCode.get(v) ?? v)
+        }
       }
-      return values.map(v => valueToCode.get(v) ?? v).join(separator)
+      return codes.join(separator)
     },
     decode: (encoded) => {
-      if (encoded === undefined) return [...allValues]
+      if (encoded === undefined) return canonical(dflt)
       if (encoded === '') return []
       const codes = separator ? encoded.split(separator) : encoded.split('')
-      return codes.map(c => codeToValue.get(c)).filter((v): v is T => v !== undefined)
+      return canonical(codes.flatMap(c => {
+        const v = codeToValue.get(c)
+        if (v !== undefined) return [v]
+        return groupMembers.get(c) ?? []
+      }))
     },
   }
 }

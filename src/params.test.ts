@@ -449,6 +449,81 @@ describe('codesParam', () => {
     const param = codesParam<Region>(allValues, codeMap)
     expect(param.decode('nxj')).toEqual(['NYC', 'JC'])
   })
+  it('decodes and encodes in `allValues` order', () => {
+    const param = codesParam<Region>(allValues, codeMap)
+    expect(param.decode('hn')).toEqual(['NYC', 'HOB'])
+    expect(param.encode(['HOB', 'NYC'])).toBe('nh')
+    expect(param.decode('nnj')).toEqual(['NYC', 'JC'])
+  })
+
+  it('takes options with a separator', () => {
+    const param = codesParam<Region>(allValues, codeMap, { separator: ',' })
+    expect(param.encode(['JC', 'NYC'])).toBe('n,j')
+    expect(param.decode('j,n')).toEqual(['NYC', 'JC'])
+  })
+
+  it('omits only the `default` selection', () => {
+    const airports = ['EWR', 'JFK', 'LGA'] as const
+    type Airport = typeof airports[number]
+    const param = codesParam<Airport>(airports, { EWR: 'e', JFK: 'j', LGA: 'l' }, { default: ['EWR'] })
+    expect(param.decode(undefined)).toEqual(['EWR'])
+    expect(param.encode(['EWR'])).toBeUndefined()
+    expect(param.encode(['EWR', 'JFK', 'LGA'])).toBe('ejl')
+    expect(param.encode(['JFK'])).toBe('j')
+  })
+})
+
+describe('codesParam with a default and groups (path\'s day types)', () => {
+  const DAY_TYPES = ['weekday', 'saturday', 'sunday', 'holiday'] as const
+  type DayType = typeof DAY_TYPES[number]
+  const param = codesParam<DayType>(DAY_TYPES, { weekday: 'w', saturday: 's', sunday: 'u', holiday: 'h' }, {
+    default: ['weekday', 'saturday', 'sunday'],
+    groups: { e: ['saturday', 'sunday'] },
+  })
+
+  const cases: [DayType[], string | undefined][] = [
+    [['weekday', 'saturday', 'sunday'], undefined],
+    [['weekday', 'saturday', 'sunday', 'holiday'], 'weh'],
+    [['weekday', 'saturday'], 'ws'],
+    [['saturday', 'sunday'], 'e'],
+    [['sunday', 'holiday'], 'uh'],
+    [[], ''],
+  ]
+  it.each(cases)('%j ↔ %j', (selection, encoded) => {
+    expect(param.encode(selection)).toBe(encoded)
+    expect(param.decode(encoded)).toEqual(selection)
+  })
+
+  it('writes a selection the same whatever its order', () => {
+    expect(param.encode(['holiday', 'sunday', 'weekday', 'saturday'])).toBe('weh')
+    expect(param.encode(['sunday', 'saturday'])).toBe('e')
+  })
+
+  it('decodes codes in any order, groups expanded, repeats once', () => {
+    expect(param.decode('hsw')).toEqual(['weekday', 'saturday', 'holiday'])
+    expect(param.decode('he')).toEqual(['saturday', 'sunday', 'holiday'])
+    expect(param.decode('esu')).toEqual(['saturday', 'sunday'])
+    expect(param.decode('wxe')).toEqual(['weekday', 'saturday', 'sunday'])
+  })
+
+  it('takes multi-character group codes with a separator', () => {
+    const p = codesParam<DayType>(DAY_TYPES, { weekday: 'wd', saturday: 'sa', sunday: 'su', holiday: 'ho' }, {
+      separator: '.',
+      groups: { we: ['saturday', 'sunday'] },
+    })
+    expect(p.encode(['weekday', 'saturday', 'sunday'])).toBe('wd.we')
+    expect(p.decode('we.ho')).toEqual(['saturday', 'sunday', 'holiday'])
+  })
+
+  it('rejects overlapping groups, codes shared with values, and long codes without a separator', () => {
+    const codes = { weekday: 'w', saturday: 's', sunday: 'u', holiday: 'h' }
+    expect(() => codesParam<DayType>(DAY_TYPES, codes, { groups: { e: ['saturday', 'sunday'], o: ['sunday', 'holiday'] } }))
+      .toThrow('codesParam: "sunday" is in groups "e" and "o"')
+    expect(() => codesParam<DayType>(DAY_TYPES, codes, { groups: { s: ['saturday', 'sunday'] } }))
+      .toThrow('codesParam: group code "s" is also a value\'s code')
+    expect(() => codesParam<DayType>(DAY_TYPES, codes, { groups: { we: ['saturday', 'sunday'] } }))
+      .toThrow('codesParam: group code "we" must be one character (no separator)')
+  })
 })
 
 describe('roundtrip encoding', () => {

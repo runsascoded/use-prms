@@ -5,6 +5,7 @@ import Tooltip from '@mui/material/Tooltip'
 import {
   clearParams,
   cleanUrl,
+  codesParam,
   intParam,
   datesParam,
   describeParams,
@@ -66,6 +67,7 @@ const paramKeyColors: Record<string, number> = {
   p: 5,      // pagination
   y: 6,      // metric (code) - Code Mapping section
   rg: 6,     // regions (codes) - Code Mapping section (same color as y)
+  dy: 6,     // day types (codes, default + group) - Code Mapping section
   tag: 7,    // multi tags - Multi-Value section
   id: 7,     // multi ids - Multi-Value section (same color as tag)
   bx: 8,     // batch x - Batch Updates section
@@ -85,7 +87,7 @@ const paramKeyColors: Record<string, number> = {
 // Keys that should highlight together (same section)
 const keyGroups: string[][] = [
   ['c', 'r'],              // Numbers section
-  ['y', 'rg'],             // Code Mapping section
+  ['y', 'rg', 'dy'],       // Code Mapping section
   ['tag', 'id'],           // Multi-Value section
   ['bx', 'by'],            // Batch section
   ['v', 'f', 'xy', 'll'],  // Binary Encoding sections
@@ -103,6 +105,7 @@ const paramKeySections: Record<string, string> = {
   p: 'section-pagination',
   y: 'section-codes',
   rg: 'section-codes',
+  dy: 'section-codes',
   tag: 'section-multi',
   id: 'section-multi',
   bx: 'section-batch',
@@ -140,6 +143,14 @@ const regions = ['NYC', 'JC', 'HOB'] as const
 export type Region = typeof regions[number]
 const regionCodes = { NYC: 'n', JC: 'j', HOB: 'h' } as const
 export { regions, regionCodes }
+
+const dayTypes = ['Weekday', 'Saturday', 'Sunday', 'Holiday'] as const
+export type DayType = typeof dayTypes[number]
+// Omitted for the default (no holidays); `e` writes Saturday + Sunday: ?dy=weh is all four.
+export const dayTypesParam = codesParam<DayType>(dayTypes, { Weekday: 'w', Saturday: 's', Sunday: 'u', Holiday: 'h' }, {
+  default: ['Weekday', 'Saturday', 'Sunday'],
+  groups: { e: ['Saturday', 'Sunday'] },
+})
 
 function UrlDisplay({
   search,
@@ -224,6 +235,8 @@ export interface ParamValues {
   setMetric: (v: Metric) => void
   selectedRegions: Region[]
   setSelectedRegions: (v: Region[]) => void
+  selectedDayTypes: DayType[]
+  setSelectedDayTypes: (v: DayType[]) => void
   multiTags: string[]
   setMultiTags: (v: string[]) => void
   multiIds: number[]
@@ -255,6 +268,7 @@ export function ParamsDemo({
   page, setPage,
   metric, setMetric,
   selectedRegions, setSelectedRegions,
+  selectedDayTypes, setSelectedDayTypes,
   multiTags, setMultiTags,
   multiIds, setMultiIds,
   batch, setBatch,
@@ -322,6 +336,12 @@ export function ParamsDemo({
     } else {
       setSelectedRegions([...selectedRegions, region])
     }
+  }
+
+  const toggleDayType = (dayType: DayType) => {
+    setSelectedDayTypes(selectedDayTypes.includes(dayType)
+      ? selectedDayTypes.filter(d => d !== dayType)
+      : [...selectedDayTypes, dayType])
   }
 
   const toggleMultiTag = (tag: string) => {
@@ -566,7 +586,7 @@ const [page, setPage] = useUrlState('p', paginationParam({ offset: 0, pageSize: 
       </section>
 
       {/* Code Params */}
-      <section id="section-codes" className="section" style={getSectionStyle(['y', 'rg'])} onMouseEnter={activate('y', 'rg')} onMouseLeave={deactivate}>
+      <section id="section-codes" className="section" style={getSectionStyle(['y', 'rg', 'dy'])} onMouseEnter={activate('y', 'rg', 'dy')} onMouseLeave={deactivate}>
         <h2>Code Mapping (codeParam, codesParam)</h2>
         <div className="controls">
           <div className="control-group">
@@ -599,6 +619,20 @@ const [page, setPage] = useUrlState('p', paginationParam({ offset: 0, pageSize: 
               ))}
             </div>
           </div>
+          <div className="control-group">
+            <label>Day types (default + group)</label>
+            <div className="tag-list day-types">
+              {dayTypes.map(d => (
+                <span
+                  key={d}
+                  className={`tag ${selectedDayTypes.includes(d) ? 'selected' : ''}`}
+                  onClick={() => toggleDayType(d)}
+                >
+                  {d}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
         <details className="code-sample">
           <summary>Code</summary>
@@ -606,9 +640,16 @@ const [page, setPage] = useUrlState('p', paginationParam({ offset: 0, pageSize: 
 const metrics = { Rides: 'r', Minutes: 'm', Distance: 'd' } as const
 const [metric, setMetric] = useUrlState('y', codeParam<Metric>('Rides', metrics))
 
-// Multi-select codes: ?rg=nj (NYC + JC)
+// Multi-select codes: ?rg=nj (NYC + JC), omitted when all are selected
 const regionCodes = { NYC: 'n', JC: 'j', HOB: 'h' } as const
-const [regions, setRegions] = useUrlState('rg', codesParam<Region>([], regionCodes))`}</pre>
+const [regions, setRegions] = useUrlState('rg', codesParam<Region>(['NYC', 'JC', 'HOB'], regionCodes))
+
+// A default other than "all", and a code for a group: omitted for weekdays + weekends,
+// ?dy=e for Saturday + Sunday, ?dy=weh for all four
+const dayTypesParam = codesParam<DayType>(['Weekday', 'Saturday', 'Sunday', 'Holiday'],
+  { Weekday: 'w', Saturday: 's', Sunday: 'u', Holiday: 'h' },
+  { default: ['Weekday', 'Saturday', 'Sunday'], groups: { e: ['Saturday', 'Sunday'] } })
+const [dayTypes, setDayTypes] = useUrlState('dy', dayTypesParam)`}</pre>
         </details>
       </section>
 
@@ -997,6 +1038,7 @@ const PARAM_DOCS: Record<string, { label: string; description: string }> = {
   p: { label: 'Pagination', description: 'Offset + page size, packed on one key.' },
   y: { label: 'Metric', description: 'Single value via short code.' },
   rg: { label: 'Regions', description: 'Multi-select via short codes.' },
+  dy: { label: 'Day types', description: 'Multi-select; omitted at its default (no holidays), e = Saturday + Sunday.' },
   tag: { label: 'Multi tags', description: 'Repeated key: ?tag=a&tag=b.' },
   id: { label: 'Multi ids', description: 'Repeated key of integers.' },
   bx: { label: 'Batch x', description: 'Batched with by into one history entry.' },
