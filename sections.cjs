@@ -203,12 +203,12 @@ function classifyParam(param, raw) {
   const decoded = param.decode(raw);
   const reencoded = param.encode(decoded);
   if (raw === reencoded) return { state: "canonical", raw };
-  const defaultEncoded = param.encode(param.decode(void 0));
-  if (reencoded === defaultEncoded) return { state: "malformed", raw, canonical: reencoded };
-  return { state: "stale", raw, canonical: reencoded };
+  const malformed = param.accepts ? !param.accepts(raw) : reencoded === param.encode(param.decode(void 0));
+  return { state: malformed ? "malformed" : "stale", raw, canonical: reencoded };
 }
 
 // src/reflect.ts
+var sameStrings = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 function resolveStrategy(opts) {
   return opts.strategy ?? strategyName(getDefaultStrategy());
 }
@@ -236,23 +236,32 @@ function reflectParams(opts = {}) {
     let raw;
     let canonical;
     let value;
+    let atDefault;
     const values = L?.values ?? C?.values;
     let valueLabel;
     let valueLabels;
+    let defaultRaw;
+    let defaultLabel;
     if (base.multi) {
       const arr = urlParams[liveKey] ?? [];
       raw = arr.length ? arr.join(",") : void 0;
-      value = decodeParam.decode(arr);
+      const multi = decodeParam;
+      value = multi.decode(arr);
       state = arr.length ? "canonical" : "absent";
+      atDefault = sameStrings(multi.encode(value), multi.encode(multi.decode([])));
       if (values && arr.length) valueLabels = arr.map((v) => labelOf(values, v));
     } else {
       const enc = urlParams[liveKey]?.[0];
       const c = classifyParam(decodeParam, enc);
       state = c.state;
       value = decodeParam.decode(enc);
+      atDefault = decodeParam.encode(value) === decodeParam.encode(decodeParam.decode(void 0));
       if (c.state !== "absent") raw = c.raw;
       if (values && enc !== void 0) valueLabel = labelOf(values, enc);
       if (c.state === "stale" || c.state === "malformed") canonical = c.canonical;
+      const param = base.param;
+      defaultRaw = base.defaultEncoded ?? param.encodeExplicit?.(param.decode(void 0));
+      if (values && defaultRaw !== void 0) defaultLabel = labelOf(values, defaultRaw);
     }
     out.push({
       key,
@@ -272,8 +281,11 @@ function reflectParams(opts = {}) {
       ...raw !== void 0 && { raw },
       ...canonical !== void 0 && { canonical },
       value,
+      atDefault,
       ...valueLabel !== void 0 && { valueLabel },
-      ...valueLabels !== void 0 && { valueLabels }
+      ...valueLabels !== void 0 && { valueLabels },
+      ...defaultRaw !== void 0 && { defaultRaw },
+      ...defaultLabel !== void 0 && { defaultLabel }
     });
   }
   return out;

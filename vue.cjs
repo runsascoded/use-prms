@@ -304,31 +304,45 @@ var UrlBinding = class {
   }
 };
 
+// src/parse.ts
+function parseOr(fallback, parse) {
+  return {
+    decode: (raw) => raw === void 0 || raw === "" ? fallback : parse(raw) ?? fallback,
+    accepts: (raw) => raw !== "" && parse(raw) !== void 0
+  };
+}
+
 // src/params.ts
+var always = () => true;
 function stringParam(init) {
   return {
     encode: (value) => value === init ? void 0 : value,
-    decode: (encoded) => encoded === void 0 ? init : encoded
+    decode: (encoded) => encoded === void 0 ? init : encoded,
+    accepts: always,
+    encodeExplicit: (value) => value
   };
 }
 function defStringParam(init) {
   return {
     encode: (value) => value === init ? void 0 : value,
-    decode: (encoded) => encoded ?? init
+    decode: (encoded) => encoded ?? init,
+    accepts: always,
+    encodeExplicit: (value) => value
   };
 }
 var boolParam = {
   encode: (value) => value ? "" : void 0,
-  decode: (encoded) => encoded !== void 0
+  decode: (encoded) => encoded !== void 0,
+  accepts: always
 };
 function intParam(init) {
   return {
     encode: (value) => value === init ? void 0 : value.toString(),
-    decode: (encoded) => {
-      if (encoded === void 0 || encoded === "") return init;
-      const parsed = parseInt(encoded, 10);
-      return isNaN(parsed) ? init : parsed;
-    }
+    encodeExplicit: (value) => value.toString(),
+    ...parseOr(init, (raw) => {
+      const parsed = parseInt(raw, 10);
+      return isNaN(parsed) ? void 0 : parsed;
+    })
   };
 }
 var optIntParam = {
@@ -356,7 +370,9 @@ function enumParam(init, values) {
         return init;
       }
       return encoded;
-    }
+    },
+    accepts: (encoded) => validSet.has(encoded),
+    encodeExplicit: (value) => validSet.has(value) ? value : void 0
   };
 }
 function stringsParam(init = [], delimiter = " ") {
@@ -371,7 +387,9 @@ function stringsParam(init = [], delimiter = " ") {
       if (encoded === void 0) return init;
       if (encoded === "") return [];
       return encoded.split(delimiter);
-    }
+    },
+    accepts: always,
+    encodeExplicit: (values) => values.join(delimiter)
   };
 }
 function numberArrayParam(init = []) {
@@ -385,17 +403,21 @@ function numberArrayParam(init = []) {
       if (encoded === void 0) return init;
       if (encoded === "") return [];
       return encoded.split(",").map((v) => parseFloat(v));
-    }
+    },
+    accepts: always,
+    encodeExplicit: (values) => values.map((v) => v.toString()).join(",")
   };
 }
 function paginationParam(defaultPageSize, validPageSizes) {
+  const encode = ({ offset, pageSize }) => {
+    if (offset === 0 && pageSize === defaultPageSize) return void 0;
+    if (offset === 0) return ` ${pageSize}`;
+    if (pageSize === defaultPageSize) return String(offset);
+    return `${offset} ${pageSize}`;
+  };
   return {
-    encode: ({ offset, pageSize }) => {
-      if (offset === 0 && pageSize === defaultPageSize) return void 0;
-      if (offset === 0) return ` ${pageSize}`;
-      if (pageSize === defaultPageSize) return String(offset);
-      return `${offset} ${pageSize}`;
-    },
+    encode,
+    encodeExplicit: (value) => encode(value) ?? "0",
     decode: (encoded) => {
       if (!encoded) return { offset: 0, pageSize: defaultPageSize };
       const parts = encoded.split(" ");
@@ -405,6 +427,12 @@ function paginationParam(defaultPageSize, validPageSizes) {
         pageSize = defaultPageSize;
       }
       return { offset, pageSize };
+    },
+    // Accepted when either part parses (the other may fall back).
+    accepts: (encoded) => {
+      const [offset, pageSize] = encoded.split(" ");
+      const pageSizeOk = !!pageSize && !isNaN(parseInt(pageSize, 10)) && (!validPageSizes || validPageSizes.includes(parseInt(pageSize, 10)));
+      return !isNaN(parseInt(offset, 10)) || pageSizeOk;
     }
   };
 }
@@ -424,26 +452,70 @@ function codeParam(init, codeMap) {
     decode: (encoded) => {
       if (encoded === void 0) return init;
       return codeToValue.get(encoded) ?? init;
-    }
+    },
+    accepts: (encoded) => codeToValue.has(encoded),
+    encodeExplicit: (value) => valueToCode.get(value) ?? value
   };
 }
-function codesParam(allValues, codeMap, separator = "") {
+function codesParam(allValues, codeMap, options = {}) {
+  const { separator = "", default: dflt = allValues, groups = {} } = typeof options === "string" ? { separator: options } : options;
   const entries = normalizeCodeMap(codeMap);
   const valueToCode = new Map(entries);
   const codeToValue = new Map(entries.map(([v, c]) => [c, v]));
-  return {
-    encode: (values) => {
-      if (values.length === allValues.length && allValues.every((v) => values.includes(v))) {
-        return void 0;
-      }
-      return values.map((v) => valueToCode.get(v) ?? v).join(separator);
-    },
-    decode: (encoded) => {
-      if (encoded === void 0) return [...allValues];
-      if (encoded === "") return [];
-      const codes = separator ? encoded.split(separator) : encoded.split("");
-      return codes.map((c) => codeToValue.get(c)).filter((v) => v !== void 0);
+  const rank = /* @__PURE__ */ new Map();
+  for (const v of [...allValues, ...entries.map(([v2]) => v2)]) if (!rank.has(v)) rank.set(v, rank.size);
+  const rankOf = (v) => rank.get(v) ?? rank.size;
+  const canonical = (values) => [...new Set(values)].sort((a, b) => rankOf(a) - rankOf(b));
+  const groupOf = /* @__PURE__ */ new Map();
+  const groupMembers = /* @__PURE__ */ new Map();
+  for (const [code, members] of Object.entries(groups)) {
+    if (codeToValue.has(code)) throw new Error(`codesParam: group code "${code}" is also a value's code`);
+    if (!separator && code.length !== 1) throw new Error(`codesParam: group code "${code}" must be one character (no separator)`);
+    for (const m of members) {
+      const other = groupOf.get(m);
+      if (other !== void 0) throw new Error(`codesParam: "${m}" is in groups "${other}" and "${code}"`);
+      groupOf.set(m, code);
     }
+    groupMembers.set(code, canonical(members));
+  }
+  const parsed = (encoded) => {
+    const codes = separator ? encoded.split(separator) : encoded.split("");
+    const known = codes.filter((c) => codeToValue.has(c) || groupMembers.has(c));
+    if (!known.length) return void 0;
+    return canonical(known.flatMap((c) => {
+      const v = codeToValue.get(c);
+      return v !== void 0 ? [v] : groupMembers.get(c);
+    }));
+  };
+  const dfltSet = new Set(dflt);
+  const isDefault = (values) => {
+    const set = new Set(values);
+    return set.size === dfltSet.size && [...set].every((v) => dfltSet.has(v));
+  };
+  const write = (values) => {
+    const selected = canonical(values);
+    const set = new Set(selected);
+    const codes = [];
+    for (const v of selected) {
+      const group = groupOf.get(v);
+      const members = group === void 0 ? void 0 : groupMembers.get(group);
+      if (members && members.every((m) => set.has(m))) {
+        if (members[0] === v) codes.push(group);
+      } else {
+        codes.push(valueToCode.get(v) ?? v);
+      }
+    }
+    return codes.join(separator);
+  };
+  return {
+    encode: (values) => isDefault(values) ? void 0 : write(values),
+    encodeExplicit: write,
+    decode: (encoded) => {
+      if (encoded === void 0) return canonical(dflt);
+      if (encoded === "") return [];
+      return parsed(encoded) ?? canonical(dflt);
+    },
+    accepts: (encoded) => encoded === "" || parsed(encoded) !== void 0
   };
 }
 
@@ -509,38 +581,50 @@ function flagPackParam(spec) {
   const orderedKeys = Object.keys(spec);
   const known = new Set(orderedKeys);
   const defaults = { ...spec };
+  function encode(values) {
+    const parts = [];
+    for (const key of orderedKeys) {
+      if (values[key] !== spec[key]) parts.push(key);
+    }
+    if (parts.length === 0) return void 0;
+    return parts.join("");
+  }
   return {
-    encode(values) {
-      const parts = [];
-      for (const key of orderedKeys) {
-        if (values[key] !== spec[key]) parts.push(key);
-      }
-      if (parts.length === 0) return void 0;
-      return parts.join("");
-    },
+    encode,
+    // The defaults written out are an empty pack.
+    encodeExplicit: (values) => encode(values) ?? "",
     decode(encoded) {
-      const out = { ...defaults };
-      if (!encoded) return out;
-      const sortedByLen = [...orderedKeys].sort((a, b) => b.length - a.length);
-      let i = 0;
-      while (i < encoded.length) {
-        let matched = null;
-        for (const k of sortedByLen) {
-          if (encoded.startsWith(k, i)) {
-            matched = k;
-            break;
-          }
-        }
-        if (matched && known.has(matched)) {
-          out[matched] = !spec[matched];
-          i += matched.length;
-        } else {
-          i += 1;
-        }
-      }
-      return out;
+      return scan(encoded).out;
+    },
+    // An empty pack is the defaults written out; a non-empty one needs a known letter.
+    accepts(encoded) {
+      return encoded === "" || scan(encoded).matched;
     }
   };
+  function scan(encoded) {
+    const out = { ...defaults };
+    let any = false;
+    if (!encoded) return { out, matched: false };
+    const sortedByLen = [...orderedKeys].sort((a, b) => b.length - a.length);
+    let i = 0;
+    while (i < encoded.length) {
+      let matched = null;
+      for (const k of sortedByLen) {
+        if (encoded.startsWith(k, i)) {
+          matched = k;
+          break;
+        }
+      }
+      if (matched && known.has(matched)) {
+        out[matched] = !spec[matched];
+        i += matched.length;
+        any = true;
+      } else {
+        i += 1;
+      }
+    }
+    return { out, matched: any };
+  }
 }
 
 // src/alphabet.ts
@@ -844,25 +928,28 @@ function numberTupleParam(opts) {
     return formatSignedParts(parts, delimiter, signDelim);
   }
   const defaultEncoded = format(def);
+  function parse(s) {
+    const parts = parseSignedParts(s, delimiter, signDelim);
+    let result = def;
+    let any = false;
+    for (let i = 0; i < fields.length; i++) {
+      const raw = parts[i];
+      if (raw === void 0) continue;
+      const n = parseFloat(raw);
+      if (isNaN(n)) continue;
+      result = setPath(result, fields[i].path, n);
+      any = true;
+    }
+    return any ? result : void 0;
+  }
   return {
     encode(v) {
       const enc = format(v);
       if (omitDefault && enc === defaultEncoded) return void 0;
       return enc;
     },
-    decode(s) {
-      if (s === void 0 || s === "") return def;
-      const parts = parseSignedParts(s, delimiter, signDelim);
-      let result = def;
-      for (let i = 0; i < fields.length; i++) {
-        const raw = parts[i];
-        if (raw === void 0) continue;
-        const n = parseFloat(raw);
-        if (isNaN(n)) continue;
-        result = setPath(result, fields[i].path, n);
-      }
-      return result;
-    }
+    encodeExplicit: format,
+    ...parseOr(def, parse)
   };
 }
 
@@ -1209,67 +1296,56 @@ function floatParam(optsOrDefault = 0) {
 function createLosslessBase64Param(defaultValue, alphabet) {
   const opts = alphabet ? { alphabet } : void 0;
   return {
-    encode: (value) => {
-      if (value === defaultValue) return void 0;
-      return base64Encode(floatToBytes(value), opts);
-    },
-    decode: (encoded) => {
-      if (encoded === void 0 || encoded === "") return defaultValue;
+    encode: (value) => value === defaultValue ? void 0 : base64Encode(floatToBytes(value), opts),
+    encodeExplicit: (value) => base64Encode(floatToBytes(value), opts),
+    ...parseOr(defaultValue, (raw) => {
       try {
-        return bytesToFloat(base64Decode(encoded, opts));
+        return bytesToFloat(base64Decode(raw, opts));
       } catch {
-        return defaultValue;
+        return void 0;
       }
-    }
+    })
   };
 }
 function createLossyBase64Param(defaultValue, scheme, alphabet) {
   const opts = alphabet ? { alphabet } : void 0;
+  const write = (value) => {
+    const buf = new BitBuffer();
+    buf.encodeFixedPoints([value], scheme);
+    return buf.toBase64(opts);
+  };
   return {
-    encode: (value) => {
-      if (value === defaultValue) return void 0;
-      const buf = new BitBuffer();
-      buf.encodeFixedPoints([value], scheme);
-      return buf.toBase64(opts);
-    },
-    decode: (encoded) => {
-      if (encoded === void 0 || encoded === "") return defaultValue;
+    encode: (value) => value === defaultValue ? void 0 : write(value),
+    encodeExplicit: (value) => write(value),
+    ...parseOr(defaultValue, (raw) => {
       try {
-        const buf = BitBuffer.fromBase64(encoded, opts);
+        const buf = BitBuffer.fromBase64(raw, opts);
         const [value] = buf.decodeFixedPoints(1, scheme);
         return value;
       } catch {
-        return defaultValue;
+        return void 0;
       }
-    }
+    })
   };
+}
+function parseNumber(raw) {
+  const parsed = parseFloat(raw);
+  return isNaN(parsed) ? void 0 : parsed;
 }
 function createFullStringParam(defaultValue) {
   return {
-    encode: (value) => {
-      if (value === defaultValue) return void 0;
-      return value.toString();
-    },
-    decode: (encoded) => {
-      if (encoded === void 0 || encoded === "") return defaultValue;
-      const parsed = parseFloat(encoded);
-      return isNaN(parsed) ? defaultValue : parsed;
-    }
+    encode: (value) => value === defaultValue ? void 0 : value.toString(),
+    encodeExplicit: (value) => value.toString(),
+    ...parseOr(defaultValue, parseNumber)
   };
 }
 function createTruncatedStringParam(defaultValue, decimals) {
   const multiplier = Math.pow(10, decimals);
+  const write = (value) => (Math.round(value * multiplier) / multiplier).toFixed(decimals);
   return {
-    encode: (value) => {
-      if (value === defaultValue) return void 0;
-      const truncated = Math.round(value * multiplier) / multiplier;
-      return truncated.toFixed(decimals);
-    },
-    decode: (encoded) => {
-      if (encoded === void 0 || encoded === "") return defaultValue;
-      const parsed = parseFloat(encoded);
-      return isNaN(parsed) ? defaultValue : parsed;
-    }
+    encode: (value) => value === defaultValue ? void 0 : write(value),
+    encodeExplicit: write,
+    ...parseOr(defaultValue, parseNumber)
   };
 }
 function optFloatParam(opts = {}) {
@@ -1666,6 +1742,71 @@ function tagFilterParam(options = {}) {
   };
 }
 
+// src/permutation.ts
+var DIGITS_FIRST = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+function complete(order, canonical) {
+  const known = new Set(canonical);
+  const out = [...new Set(order)].filter((v) => known.has(v));
+  const seen = new Set(out);
+  return [...out, ...canonical.filter((v) => !seen.has(v))];
+}
+function permutationIndex(order, canonical) {
+  const pos = new Map(complete(order, canonical).map((v, i) => [v, i]));
+  let index = 0n;
+  let weight = 1n;
+  for (let j = 0; j < canonical.length; j++) {
+    const p = pos.get(canonical[j]);
+    let fromEnd = 0;
+    for (let k = 0; k < j; k++) if (pos.get(canonical[k]) > p) fromEnd++;
+    index += BigInt(fromEnd) * weight;
+    weight *= BigInt(j + 1);
+  }
+  return index;
+}
+function permutationAt(index, canonical) {
+  if (index < 0n) return null;
+  const out = [];
+  for (let j = 0; j < canonical.length; j++) {
+    const radix = BigInt(j + 1);
+    const fromEnd = Number(index % radix);
+    index /= radix;
+    out.splice(out.length - fromEnd, 0, canonical[j]);
+  }
+  return index === 0n ? out : null;
+}
+function permutationParam(canonical, options = {}) {
+  if (new Set(canonical).size !== canonical.length) throw new Error("permutationParam: `canonical` has repeated items");
+  const digits = resolveAlphabet(options.alphabet ?? DIGITS_FIRST);
+  const lookup = createLookupMap(digits);
+  const base = BigInt(digits.length);
+  const dflt = options.default ? complete(options.default, canonical) : null;
+  const isDefault = (order) => !!dflt && order.length === dflt.length && order.every((v, i) => v === dflt[i]);
+  const param = {
+    encode: (order) => {
+      if (order === null) return void 0;
+      const full = complete(order, canonical);
+      if (isDefault(full)) return void 0;
+      let n = permutationIndex(full, canonical);
+      let s = "";
+      do {
+        s = digits[Number(n % base)] + s;
+        n /= base;
+      } while (n > 0n);
+      return s;
+    },
+    ...parseOr(dflt, (raw) => {
+      let n = 0n;
+      for (const c of raw) {
+        const d = lookup.get(c);
+        if (d === void 0) return void 0;
+        n = n * base + BigInt(d);
+      }
+      return permutationAt(n, canonical) ?? void 0;
+    })
+  };
+  return param;
+}
+
 // src/diagnostics.ts
 function deprecatedKeysOf(spec) {
   if (!spec) return [];
@@ -1688,9 +1829,8 @@ function classifyParam(param, raw) {
   const decoded = param.decode(raw);
   const reencoded = param.encode(decoded);
   if (raw === reencoded) return { state: "canonical", raw };
-  const defaultEncoded = param.encode(param.decode(void 0));
-  if (reencoded === defaultEncoded) return { state: "malformed", raw, canonical: reencoded };
-  return { state: "stale", raw, canonical: reencoded };
+  const malformed = param.accepts ? !param.accepts(raw) : reencoded === param.encode(param.decode(void 0));
+  return { state: malformed ? "malformed" : "stale", raw, canonical: reencoded };
 }
 function inspectUrl(params, options = {}, strategy = getDefaultStrategy()) {
   const urlParams = strategy.parse();
@@ -1877,6 +2017,7 @@ function __resetRegistry() {
 }
 
 // src/reflect.ts
+var sameStrings = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 function resolveStrategy(opts) {
   return opts.strategy ?? strategyName(getDefaultStrategy());
 }
@@ -1904,23 +2045,32 @@ function reflectParams(opts = {}) {
     let raw;
     let canonical;
     let value;
+    let atDefault;
     const values = L?.values ?? C?.values;
     let valueLabel;
     let valueLabels;
+    let defaultRaw;
+    let defaultLabel;
     if (base.multi) {
       const arr = urlParams[liveKey] ?? [];
       raw = arr.length ? arr.join(",") : void 0;
-      value = decodeParam.decode(arr);
+      const multi = decodeParam;
+      value = multi.decode(arr);
       state = arr.length ? "canonical" : "absent";
+      atDefault = sameStrings(multi.encode(value), multi.encode(multi.decode([])));
       if (values && arr.length) valueLabels = arr.map((v) => labelOf(values, v));
     } else {
       const enc = urlParams[liveKey]?.[0];
       const c = classifyParam(decodeParam, enc);
       state = c.state;
       value = decodeParam.decode(enc);
+      atDefault = decodeParam.encode(value) === decodeParam.encode(decodeParam.decode(void 0));
       if (c.state !== "absent") raw = c.raw;
       if (values && enc !== void 0) valueLabel = labelOf(values, enc);
       if (c.state === "stale" || c.state === "malformed") canonical = c.canonical;
+      const param = base.param;
+      defaultRaw = base.defaultEncoded ?? param.encodeExplicit?.(param.decode(void 0));
+      if (values && defaultRaw !== void 0) defaultLabel = labelOf(values, defaultRaw);
     }
     out.push({
       key,
@@ -1940,8 +2090,11 @@ function reflectParams(opts = {}) {
       ...raw !== void 0 && { raw },
       ...canonical !== void 0 && { canonical },
       value,
+      atDefault,
       ...valueLabel !== void 0 && { valueLabel },
-      ...valueLabels !== void 0 && { valueLabels }
+      ...valueLabels !== void 0 && { valueLabels },
+      ...defaultRaw !== void 0 && { defaultRaw },
+      ...defaultLabel !== void 0 && { defaultLabel }
     });
   }
   return out;
@@ -2144,6 +2297,9 @@ exports.paginationParam = paginationParam;
 exports.parseMultiParams = parseMultiParams;
 exports.parseParams = parseParams;
 exports.parseSignedParts = parseSignedParts;
+exports.permutationAt = permutationAt;
+exports.permutationIndex = permutationIndex;
+exports.permutationParam = permutationParam;
 exports.pointParam = pointParam;
 exports.precisionSchemes = precisionSchemes;
 exports.queryStrategy = queryStrategy;
