@@ -1,12 +1,17 @@
 /**
- * A module-level registry of the params a running app has mounted, so a
- * host can reflect on its own URL — what each key means, which keys it
- * would honour, why a stale link decodes differently — without the
- * library dictating any UI. See `reflection.ts` for the read side.
+ * A registry of the params a running app has mounted, so a host can
+ * reflect on its own URL — what each key means, which keys it would
+ * honour, why a stale link decodes differently — without the library
+ * dictating any UI. See `reflect.ts` for the read side.
  *
  * The registry is deliberately framework-agnostic (a `Map` plus a
  * listener set): the React hooks call `registerParam` on mount and the
  * returned disposer on unmount, but nothing here imports React.
+ *
+ * Its state lives on `globalThis` (see {@link RegistryState}), so every copy
+ * of this module in a page shares it: each entry point bundles its own copy
+ * (`use-prms` and `use-prms/sections` are separate bundles), and an app can
+ * end up with two versions of use-prms.
  */
 
 import type { Encoded, Param } from './index.js'
@@ -29,6 +34,12 @@ export interface ParamDescribe {
   description?: unknown
   /** Example encodings a host can show, e.g. `['260916-2001-1d']`. */
   examples?: string[]
+  /**
+   * Labels for encoded values, e.g. `{ f: 'NYC-wide CBD flows', h: 'Persons
+   * entering by hour' }`, for params whose values are short codes. Reflection
+   * reports the current value's as `valueLabel` (`valueLabels` for a multi param).
+   */
+  values?: Record<string, string>
 }
 
 /** What a mounted hook (or a `describeParams` catalogue entry) registers. */
@@ -60,9 +71,28 @@ export interface RegisterInput extends ParamDescribe {
   multi?: boolean
 }
 
-const live = new Map<string, ParamRegistration>()
-const catalogue = new Map<string, ParamRegistration>()
-const listeners = new Set<() => void>()
+/** The registry's state, at `globalThis[Symbol.for('use-prms.registry')]`. */
+export interface RegistryState {
+  version: 1
+  live: Map<string, ParamRegistration>
+  catalogue: Map<string, ParamRegistration>
+  listeners: Set<() => void>
+}
+
+const REGISTRY_KEY = Symbol.for('use-prms.registry')
+
+/** The first copy to load creates the shared state; later copies of the same `version` join it. */
+function sharedState(): RegistryState {
+  const g = globalThis as { [REGISTRY_KEY]?: RegistryState }
+  const existing = g[REGISTRY_KEY]
+  if (existing?.version === 1) return existing
+  const state: RegistryState = { version: 1, live: new Map(), catalogue: new Map(), listeners: new Set() }
+  // A different version's state is left alone: this copy keeps its own.
+  if (!existing) g[REGISTRY_KEY] = state
+  return state
+}
+
+const { live, catalogue, listeners } = sharedState()
 
 const idOf = (strategy: StrategyName, key: string): string => `${strategy}::${key}`
 
@@ -111,6 +141,7 @@ export function registerParam(input: RegisterInput): () => void {
       label: input.label,
       description: input.description,
       examples: input.examples,
+      values: input.values,
       defaultEncoded: defaultEncodedOf(input),
       refs: 1,
     })
@@ -158,6 +189,7 @@ export function describeParams(
       label: meta.label,
       description: meta.description,
       examples: meta.examples,
+      values: meta.values,
       defaultEncoded: meta.param ? defaultEncodedOf({ key, strategy, param, multi: meta.multi }) : undefined,
       refs: 0,
     })

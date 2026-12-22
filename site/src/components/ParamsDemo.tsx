@@ -292,8 +292,10 @@ export function ParamsDemo({
   // catalogue, keyed to this page's strategy). Merges under the live hooks
   // Home/HashDemo mounted. Disposed on unmount / mode change.
   useEffect(() => describeParams(PARAM_DOCS, { strategy: mode }), [mode])
-  // The section spy's `?s=` is always in the query, even under /hash. Described,
-  // it's a standing row instead of a "Not recognized" line that comes and goes
+  // The section spy's `?s=` is always in the query, even under /hash. In param
+  // mode the spy registers it itself (labeling each section's value with its
+  // title); this entry adds a description, and keeps the row standing in the
+  // other modes instead of a "Not recognized" line that comes and goes
   // (shifting the page) as the spy names and clears sections.
   useEffect(() => describeParams({ s: SECTION_DOC }, { strategy: 'query' }), [])
 
@@ -1066,7 +1068,11 @@ function ReflectionPanel({ mode, onHoverKey }: {
               </td>
               <td><code>{row.liveKey ?? row.key}</code></td>
               <td className={row.state === 'absent' ? 'reflection-default' : ''}>
-                {formatValue(row.value)}
+                {/* The value's label (`describe.values`) in a tooltip: inline, it would
+                    resize the column as the spy writes `?s=`, reflowing the page. */}
+                {row.valueLabel !== undefined && row.valueLabel !== formatValue(row.value)
+                  ? <Tooltip title={row.valueLabel} arrow><span className="reflection-labeled">{formatValue(row.value)}</span></Tooltip>
+                  : formatValue(row.value)}
                 {row.state === 'absent' && <span className="reflection-tag"> default</span>}
               </td>
               <td>

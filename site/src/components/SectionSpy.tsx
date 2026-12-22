@@ -58,6 +58,8 @@ export const SECTION_NAV: readonly [string, string][] = [
 // A retired section id, to show `aliases`: `#section-date-set` lands on (and names) `dates`.
 const aliases = { 'section-date-set': 'section-dates' }
 
+const titles: Record<string, string> = Object.fromEntries(SECTION_NAV)
+
 /** Mount the page's one section spy. `spyMode` is driven by the panel's toggle. */
 export function useDemoSectionSpy(spyMode: SpyMode): void {
   const location = useLocation()
@@ -67,6 +69,8 @@ export function useDemoSectionSpy(spyMode: SpyMode): void {
     mode: spyMode === 'fragment' ? { kind: 'fragment' } : paramMode,
     write: spyMode === 'off' ? 'off' : 'replace',
     aliases,
+    // Labels each `?s=` value in the reflection registry: `boolean` → "Boolean".
+    titles,
     nav: {
       location: { pathname: location.pathname, search: location.search, hash: location.hash, key: location.key },
       navType,
@@ -74,7 +78,7 @@ export function useDemoSectionSpy(spyMode: SpyMode): void {
   })
 }
 
-const label = (id: string): string => SECTION_NAV.find(([s]) => s === id)?.[1] ?? id
+const label = (id: string): string => titles[id] ?? id
 
 /** Explainer + mode toggle + a live readout driven by `useSectionInView`. */
 export function SectionSpyPanel({ spyMode, setSpyMode, pageMode }: {

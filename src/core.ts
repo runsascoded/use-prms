@@ -43,9 +43,10 @@ export * from './float.js'
 export * from './numberTuple.js'
 export * from './tagFilter.js'
 
-// Diagnostics + reflection registry (pure).
+// Diagnostics + reflection registry and its read side (pure).
 export * from './diagnostics.js'
 export * from './registry.js'
+export * from './reflect.js'
 
 /**
  * Serialize single-value query parameters to a URL query string.

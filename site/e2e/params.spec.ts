@@ -394,3 +394,27 @@ test.describe('Debounce value stability', () => {
     expect(page.url()).not.toContain('d=99')
   })
 })
+
+test.describe('URL reflection panel', () => {
+  test("the section param is registered by the spy, its value labeled with the section's title", async ({ page }) => {
+    // The spy is off (see the top `beforeEach`): it still registers `s`, but
+    // scrolling to the panel doesn't rewrite it.
+    await page.goto('/?s=codes')
+    const row = page.locator('.reflection-table tbody tr', { has: page.locator('td:nth-child(2) code', { hasText: /^s$/ }) })
+    await expect(row.locator('td').nth(0).locator('.reflection-label')).toHaveText('Section')
+    const value = row.locator('.reflection-labeled')
+    await expect(value).toHaveText('section-codes')
+    await expect(value).toHaveAttribute('aria-label', 'Code mapping')
+
+    // The deep link keeps steering its section into view as content lands, which
+    // would scroll the value out from under the mouse: let it land, then end it
+    // with reader input (a wheel tick) before hovering.
+    await expect.poll(() => page.evaluate(() => {
+      const el = document.getElementById('section-codes')!
+      return Math.abs(el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).scrollMarginTop)) < 4
+    })).toBe(true)
+    await page.mouse.wheel(0, 1)
+    await value.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Code mapping')
+  })
+})

@@ -684,6 +684,11 @@ Every `useUrlState` / `useUrlStates` / `useMultiUrlState` / `useUrlAlias` regist
 const [count, setCount] = useUrlState('c', intParam(0), {
   describe: { label: 'Count', description: 'Items per page', examples: ['5', '20'] },
 })
+
+// Short codes can label each value: reflection reports `valueLabel: 'NYC-wide CBD flows'` for `?p=f`
+const [plot, setPlot] = useUrlState('p', codeParam('flows', { flows: 'f', hourly: 'h' }), {
+  describe: { label: 'Plot', values: { f: 'NYC-wide CBD flows', h: 'Persons entering by hour' } },
+})
 ```
 
 Read the registry against the current URL with the pure helpers, or the React hook:
@@ -699,7 +704,9 @@ reflectUnknown()  // → [{ key, raw }]  (URL keys nothing registered)
 const { params, unknown } = useParamReflection()
 ```
 
-Each `ParamReflection` carries the param's live classification (`absent` / `canonical` / `stale` / `malformed`, the same axis as `classifyParam`), its decoded `value`, the `raw` URL value and the `canonical` form it would normalize to. For a whole-app catalogue of keys — including ones not currently mounted (they reflect with `refs: 0`) — register metadata once with `describeParams({ c: { label: 'Count', param: intParam(0) } })`; a live hook of the same key merges over it (the hook wins, the catalogue fills gaps). See the [demo](https://prms.rbw.sh/#section-reflection) for a panel built entirely from this API.
+Each `ParamReflection` carries the param's live classification (`absent` / `canonical` / `stale` / `malformed`, the same axis as `classifyParam`), its decoded `value`, the `raw` URL value and the `canonical` form it would normalize to. For a whole-app catalogue of keys — including ones not currently mounted (they reflect with `refs: 0`) — register metadata once with `describeParams({ c: { label: 'Count', param: intParam(0) } })`; a live hook of the same key merges over it (the hook wins, the catalogue fills gaps). With `describe.values`, a row also has the URL value's `valueLabel` (`valueLabels` for a multi param, one per value). The section spy registers its own param (in param mode), labeled "Section", with each section's title as its value label. See the [demo](https://prms.rbw.sh/#section-reflection) for a panel built entirely from this API.
+
+**For toolkits.** Loading use-prms publishes a `ReflectionHandle` at `globalThis[Symbol.for('use-prms.reflection')]`: `{ version: 1, reflectParams, reflectUnknown, onReflectionChange }`. A toolkit (e.g. a command palette's "URL parameters" view) can read an app's params through it without depending on use-prms. Every copy of use-prms in a page shares one registry, kept on `globalThis` too: each entry point (`use-prms`, `use-prms/sections`, …) bundles its own copy, and an app can end up with two versions. The first copy's handle stays, and sees every copy's params. Pass `strategy` (`'query'` and/or `'hash'`) when calling it: its default is the publishing copy's, which may not be the app's.
 
 ## Section Spy <a id="sections"></a>
 
@@ -715,6 +722,7 @@ useSectionSpy({
     encode: id => id.replace(/^section-/, ''),          // ?s=boolean ↔ #section-boolean
     decode: v => `section-${v}` },
   nav: { location: useLocation(), navType: useNavigationType() },  // omit for a window adapter
+  titles: { 'section-diff': 'Diff' },   // param mode: value labels for URL reflection (else the id)
 })
 
 const inView = useSectionInView()   // the current section (a store; for TOC highlighting)

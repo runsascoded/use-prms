@@ -12,6 +12,10 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExterna
 import type { ReactElement, ReactNode } from 'react'
 import { getDefaultStrategy, hashStrategy, silentPushState, silentReplaceState } from '../strategies.js'
 import { parseMultiParams, serializeMultiParams } from '../strategies.js'
+import { registerParam, type ParamDescribe } from '../registry.js'
+// Publishes the reflection handle, so an app using only `use-prms/sections` has one.
+import '../reflect.js'
+import type { Param } from '../types.js'
 import { navScroll, sectionInView, defaultReference, type NavScroll, type NavSection, type NavType, type ReferenceLine } from './nav.js'
 import { INPUT_EVENTS, beginJump, beginPursuit, extendJump, isSpyScroll, lastInputAt, markOwnScroll, onInput } from './userScroll.js'
 
@@ -73,6 +77,14 @@ export interface SectionSpyOptions {
   deps?: readonly unknown[]
   /** Router adapter. Default {@link useWindowNav}. */
   nav?: NavSource
+  /**
+   * Section titles by id. In param mode the spy registers its key with the
+   * reflection registry, labeling each section's value with its title (else its
+   * id), so a reflection panel can say what `?s=f` names.
+   */
+  titles?: Record<string, string>
+  /** The section param's reflection copy (param mode). `label` defaults to "Section". */
+  describe?: Omit<ParamDescribe, 'values'>
 }
 
 const NUDGE_MS = 250
@@ -288,6 +300,24 @@ function resolveMode(mode: SectionMode | undefined): { mode: SectionMode | null;
   return { mode }
 }
 
+/**
+ * The section param as a codec, for the reflection registry: a value decodes to
+ * its section's id (aliases resolved), or `''` when it names no known section.
+ * So `?s=<alias>` classifies as stale, and `?s=<unknown>` as malformed.
+ */
+function sectionParam(mode: Extract<SectionMode, { kind: 'param' }>, ids: readonly string[], aliases: Record<string, string>): Param<string> {
+  const known = new Set(ids)
+  return {
+    encode: id => (id ? (mode.encode ? mode.encode(id) : id) : undefined),
+    decode: v => {
+      if (!v) return ''
+      const decoded = mode.decode ? mode.decode(v) : v
+      const id = aliases[decoded] ?? decoded
+      return known.size === 0 || known.has(id) ? id : ''
+    },
+  }
+}
+
 function resolveIds(sections: SectionSpyOptions['sections']): string[] {
   if (!sections) sections = { selector: '[data-section]' }
   if (Array.isArray(sections)) return [...sections]
@@ -495,6 +525,29 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
   }, deps)
 
   useEffect(() => () => stopPursuit.current(), [])
+
+  // Param mode: register the section param, so a reflection panel names it and
+  // labels each section's value. Re-registers when the sections change; `deps`
+  // re-reads sections a selector finds only once content lands.
+  const reflectRef = useRef({ titles: opts.titles, describe: opts.describe })
+  reflectRef.current = { titles: opts.titles, describe: opts.describe }
+  const secs = opts.sections
+  const sectionsSig = Array.isArray(secs) ? secs.join('\0') : (secs as { selector: string } | undefined)?.selector ?? ''
+  useEffect(() => {
+    if (mode?.kind !== 'param') return
+    const { titles, describe } = reflectRef.current
+    const ids = resolveIds(secs)
+    return registerParam({
+      key: mode.key ?? 's',
+      strategy: mode.location ?? 'query',
+      param: sectionParam(mode, ids, aliases) as Param<unknown>,
+      label: describe?.label ?? 'Section',
+      description: describe?.description,
+      examples: describe?.examples,
+      values: Object.fromEntries(ids.map(id => [mode.encode ? mode.encode(id) : id, titles?.[id] ?? id])),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, sectionsSig, ...deps])
 
   // Scroll spy: save the position and name the in-view section after every
   // scroll that isn't the spy's own (see `userScroll.ts`).

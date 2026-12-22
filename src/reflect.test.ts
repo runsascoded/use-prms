@@ -1,0 +1,98 @@
+/**
+ * @vitest-environment happy-dom
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook } from '@testing-library/react'
+import {
+  __resetRegistry,
+  codeParam,
+  describeParams,
+  multiStringParam,
+  onReflectionChange,
+  reflectParams,
+  reflectUnknown,
+  REFLECTION_HANDLE_KEY,
+  useMultiUrlState,
+  useUrlState,
+  type Param,
+  type ParamReflection,
+  type ReflectionHandle,
+} from './index.js'
+
+beforeEach(() => {
+  window.history.replaceState({}, '', '/')
+  __resetRegistry()
+})
+
+const handle = (): ReflectionHandle =>
+  (globalThis as Record<symbol, unknown>)[Symbol.for('use-prms.reflection')] as ReflectionHandle
+
+const rowFor = (key: string): ParamReflection => reflectParams().find(p => p.key === key)!
+
+const plots = codeParam('flows', { flows: 'f', hourly: 'h' })
+const PLOT_LABELS = { f: 'NYC-wide CBD flows', h: 'Persons entering by hour' }
+
+describe('the global reflection handle', () => {
+  it('is published on import, at `Symbol.for("use-prms.reflection")`', () => {
+    expect(REFLECTION_HANDLE_KEY).toBe(Symbol.for('use-prms.reflection'))
+    const h = handle()
+    expect([h.version, h.reflectParams, h.reflectUnknown, h.onReflectionChange])
+      .toEqual([1, reflectParams, reflectUnknown, onReflectionChange])
+  })
+
+  it("a second copy of use-prms keeps the first copy's handle, and shares its registry", async () => {
+    const first = handle()
+    vi.resetModules()
+    const copy = await import('./core.js')
+    expect(copy.reflectParams).not.toBe(reflectParams)
+    expect(handle()).toBe(first)
+
+    // A param the second copy registers is reflected by the first, and vice versa.
+    window.history.replaceState({}, '', '/?p=h&c=3')
+    const dispose = copy.registerParam({ key: 'p', strategy: 'query', param: plots as Param<unknown>, label: 'Plot' })
+    renderHook(() => useUrlState('c', copy.intParam(0), { describe: { label: 'Count' } }))
+    const rows = (reflect: typeof reflectParams) => reflect().map(p => [p.key, p.label, p.value])
+    expect(rows(reflectParams)).toEqual([['p', 'Plot', 'hourly'], ['c', 'Count', 3]])
+    expect(rows(copy.reflectParams)).toEqual(rows(reflectParams))
+    dispose()
+    expect(reflectUnknown()).toEqual([{ key: 'p', raw: 'h' }])
+  })
+})
+
+describe('value labels', () => {
+  it('`valueLabel` follows the URL, and is absent for a value with no label', () => {
+    renderHook(() => useUrlState('p', plots, { describe: { label: 'Plot', values: PLOT_LABELS } }))
+    const state = () => {
+      const { state, raw, value, valueLabel } = rowFor('p')
+      return { state, raw, value, valueLabel }
+    }
+    expect(state()).toEqual({ state: 'absent', raw: undefined, value: 'flows', valueLabel: undefined })
+    expect(rowFor('p').values).toEqual(PLOT_LABELS)
+
+    window.history.replaceState({}, '', '/?p=h')
+    expect(state()).toEqual({ state: 'canonical', raw: 'h', value: 'hourly', valueLabel: 'Persons entering by hour' })
+
+    // An unknown code, and one that's an `Object.prototype` key, have no label.
+    for (const raw of ['x', 'constructor']) {
+      window.history.replaceState({}, '', `/?p=${raw}`)
+      expect(state()).toEqual({ state: 'malformed', raw, value: 'flows', valueLabel: undefined })
+    }
+  })
+
+  it('a multi param labels each of its values', () => {
+    window.history.replaceState({}, '', '/?tag=a&tag=z&tag=b')
+    renderHook(() => useMultiUrlState('tag', multiStringParam(), { describe: { values: { a: 'Alpha', b: 'Beta' } } }))
+    const { raw, valueLabel, valueLabels } = rowFor('tag')
+    expect({ raw, valueLabel, valueLabels }).toEqual({ raw: 'a,z,b', valueLabel: undefined, valueLabels: ['Alpha', undefined, 'Beta'] })
+  })
+
+  it('a `describeParams` catalogue entry labels values, and a live hook without `values` keeps them', () => {
+    window.history.replaceState({}, '', '/?p=h')
+    const dispose = describeParams({ p: { label: 'Plot', param: plots, values: PLOT_LABELS } })
+    expect(rowFor('p').valueLabel).toBe('Persons entering by hour')
+    const { unmount } = renderHook(() => useUrlState('p', plots))
+    expect([rowFor('p').refs, rowFor('p').valueLabel]).toEqual([1, 'Persons entering by hour'])
+    unmount()
+    dispose()
+  })
+})

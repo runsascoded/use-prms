@@ -123,6 +123,7 @@ function useParamRegistrations(strategy: LocationStrategy, specs: RegSpec[]): vo
       label: s.describe?.label,
       description: s.describe?.description,
       examples: s.describe?.examples,
+      values: s.describe?.values,
     }))
     return () => { for (const d of disposers) d() }
   }, [sName, sig])

@@ -157,6 +157,7 @@ export function useUrlAlias<T>(
       label: regRef.current.describe?.label,
       description: regRef.current.describe?.description,
       examples: regRef.current.describe?.examples,
+      values: regRef.current.describe?.values,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sName, canonicalKey, keysSig])

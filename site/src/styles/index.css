@@ -535,6 +535,12 @@ a {
   color: var(--muted);
   font-size: 0.8rem;
 }
+.reflection-labeled {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+}
+
 .reflection-default {
   color: var(--muted);
 }

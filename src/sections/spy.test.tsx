@@ -14,7 +14,7 @@ import {
   type NavType,
   type SectionMode,
 } from './index.js'
-import { useUrlState, stringParam, setDefaultStrategy, queryStrategy, hashStrategy } from '../index.js'
+import { useUrlState, stringParam, setDefaultStrategy, queryStrategy, hashStrategy, reflectParams, reflectUnknown, __resetRegistry } from '../index.js'
 import { resetScrollAttribution } from './userScroll.js'
 
 const navAt = (
@@ -443,5 +443,76 @@ describe('spy writes drop a section-id hash', () => {
       return sectionHref('sec-a')
     })
     expect(hrefs).toEqual(['/?x=1&s=a', '/?x=1&s=a', '/?x=1&s=a#note'])
+  })
+})
+
+describe('reflection', () => {
+  beforeEach(() => __resetRegistry())
+
+  const sectionRow = () => {
+    const row = reflectParams().find(p => p.key === 's')
+    if (!row) return undefined
+    const { label, values, state, raw, canonical, value, valueLabel } = row
+    return { label, values, state, raw, canonical, value, valueLabel }
+  }
+
+  it("param mode registers the section key, labeling each section's value with its title, else its id", () => {
+    window.history.replaceState({}, '', '/?s=b')
+    addSections(['sec-a', 'sec-b'])
+    renderHook(() => useSectionSpy({
+      sections: ['sec-a', 'sec-b'],
+      mode: prefixed,
+      titles: { 'sec-a': 'Alpha' },
+      nav: navAt({ search: '?s=b' }),
+    }))
+    expect(sectionRow()).toEqual({
+      label: 'Section',
+      values: { a: 'Alpha', b: 'sec-b' },
+      state: 'canonical',
+      raw: 'b',
+      canonical: undefined,
+      value: 'sec-b',
+      valueLabel: 'sec-b',
+    })
+    expect(reflectUnknown()).toEqual([])
+
+    window.history.replaceState({}, '', '/?s=a')
+    expect(sectionRow()?.valueLabel).toBe('Alpha')
+  })
+
+  it('an alias is stale (canonicalizing to its section), an unknown value malformed', () => {
+    addSections(['sec-a'])
+    renderHook(() => useSectionSpy({ sections: ['sec-a'], mode: prefixed, aliases: { 'sec-old': 'sec-a' }, nav: navAt() }))
+    const classify = (search: string) => {
+      window.history.replaceState({}, '', `/${search}`)
+      const row = sectionRow()!
+      return [row.state, row.canonical, row.value]
+    }
+    expect([classify('?s=old'), classify('?s=zzz'), classify('')]).toEqual([
+      ['stale', 'a', 'sec-a'],
+      ['malformed', undefined, ''],
+      ['absent', undefined, ''],
+    ])
+  })
+
+  it('`describe` sets its copy; unmounting unregisters it', () => {
+    window.history.replaceState({}, '', '/?s=a')
+    addSections(['sec-a'])
+    const { unmount } = renderHook(() => useSectionSpy({
+      sections: ['sec-a'],
+      mode: prefixed,
+      describe: { label: 'Chart', description: 'The chart in view' },
+      nav: navAt({ search: '?s=a' }),
+    }))
+    const row = reflectParams().find(p => p.key === 's')!
+    expect([row.label, row.description]).toEqual(['Chart', 'The chart in view'])
+    unmount()
+    expect([sectionRow(), reflectUnknown()]).toEqual([undefined, [{ key: 's', raw: 'a' }]])
+  })
+
+  it('fragment mode registers nothing', () => {
+    addSections(['sec-a'])
+    renderHook(() => useSectionSpy({ sections: ['sec-a'], nav: navAt() }))
+    expect(reflectParams()).toEqual([])
   })
 })
