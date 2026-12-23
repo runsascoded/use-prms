@@ -192,6 +192,11 @@ interface ParamRegistration extends ParamDescribe {
     defaultEncoded: Encoded;
     /** Mount count — the same key may be read by several components. */
     refs: number;
+    /**
+     * The library this param belongs to (the hooks' `owner` option), e.g. `'file-tree'`;
+     * absent for the app's own params. The first registration's, like the metadata.
+     */
+    owner?: string;
 }
 /** Arguments to {@link registerParam}. */
 interface RegisterInput extends ParamDescribe {
@@ -201,6 +206,8 @@ interface RegisterInput extends ParamDescribe {
     param: Param<unknown>;
     aliasParams?: Record<string, Param<unknown>>;
     multi?: boolean;
+    /** The library registering this param; leave unset for the app's own. */
+    owner?: string;
 }
 /** The registry's state, at `globalThis[Symbol.for('use-prms.registry')]`. */
 interface RegistryState {
@@ -209,6 +216,13 @@ interface RegistryState {
     catalogue: Map<string, ParamRegistration>;
     listeners: Set<() => void>;
 }
+/** Who registered a param: a library's `owner`, or `null` for the app (no `owner`). */
+type ParamOwner = string | null;
+/**
+ * Every owner registering URL key `key` (as a param's key or one of its alias keys), live hooks
+ * first, then `describeParams` entries; more than one is a conflict (they read and write one value).
+ */
+declare function ownersOf(strategy: StrategyName, key: string): ParamOwner[];
 /** Subscribe to registry mutations (register / unregister / describeParams). */
 declare function onRegistryChange(cb: () => void): () => void;
 /**
@@ -226,7 +240,11 @@ declare function registerParam(input: RegisterInput): () => void;
  * under any live registration of the same key (the live entry wins;
  * catalogue fills in metadata the hook didn't supply). Pass a `param`
  * for a dormant entry to still classify against the URL (a `MultiParam`
- * with `multi: true`).
+ * with `multi: true`). A library passes its `owner` to declare every key it
+ * may use, so a conflict with the app shows before both are mounted.
+ *
+ * The same key described twice (e.g. by two owners) ref-counts like
+ * {@link registerParam}: the first call's metadata is kept.
  *
  * Returns a disposer that removes the entries it added.
  */
@@ -235,6 +253,7 @@ declare function describeParams(entries: Record<string, ParamDescribe & {
     multi?: boolean;
 }>, opts?: {
     strategy?: StrategyName;
+    owner?: string;
 }): () => void;
 /** Snapshot of all live registrations for a strategy (or all strategies). */
 declare function liveRegistrations(strategy?: StrategyName): ParamRegistration[];
@@ -243,4 +262,4 @@ declare function catalogueRegistrations(strategy?: StrategyName): ParamRegistrat
 /** Test-only: drop every live and catalogue registration. */
 declare function __resetRegistry(): void;
 
-export { type Encoded as E, type LocationStrategy as L, type MultiParam as M, type Param as P, type RegisterInput as R, type StrategyName as S, __resetRegistry as _, type MultiEncoded as a, setDefaultStrategy as b, clearParams as c, multiIntParam as d, multiFloatParam as e, strategyName as f, getDefaultStrategy as g, hashStrategy as h, type ParamDescribe as i, type ParamRegistration as j, type RegistryState as k, describeParams as l, multiStringParam as m, notifyLocationChange as n, onRegistryChange as o, parseMultiParams as p, queryStrategy as q, registerParam as r, serializeMultiParams as s, liveRegistrations as t, catalogueRegistrations as u };
+export { type Encoded as E, type LocationStrategy as L, type MultiParam as M, type Param as P, type RegisterInput as R, type StrategyName as S, __resetRegistry as _, type MultiEncoded as a, setDefaultStrategy as b, clearParams as c, multiIntParam as d, multiFloatParam as e, strategyName as f, getDefaultStrategy as g, hashStrategy as h, type ParamDescribe as i, type ParamRegistration as j, type RegistryState as k, type ParamOwner as l, multiStringParam as m, notifyLocationChange as n, ownersOf as o, parseMultiParams as p, queryStrategy as q, onRegistryChange as r, serializeMultiParams as s, registerParam as t, describeParams as u, liveRegistrations as v, catalogueRegistrations as w };

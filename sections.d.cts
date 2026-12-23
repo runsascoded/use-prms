@@ -1,5 +1,5 @@
 import { ReactNode, ReactElement } from 'react';
-import { i as ParamDescribe } from './registry-DXx6ghe5.cjs';
+import { i as ParamDescribe } from './registry-CmjfrhNl.cjs';
 
 /**
  * Pure navigation/scroll decisions for the section spy — no DOM state beyond

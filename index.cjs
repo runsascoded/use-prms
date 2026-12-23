@@ -1772,8 +1772,19 @@ function permutationAt(index, canonical) {
   }
   return index === 0n ? out : null;
 }
+var CODE_CHAR = /^[0-9A-Za-z_-]$/;
+function leading(order, canonical) {
+  const rank = new Map(canonical.map((v, i) => [v, i]));
+  let start = order.length - 1;
+  while (start > 0 && rank.get(order[start - 1]) < rank.get(order[start])) start--;
+  return order.slice(0, Math.max(start, 1));
+}
 function permutationParam(canonical, options = {}) {
   if (new Set(canonical).size !== canonical.length) throw new Error("permutationParam: `canonical` has repeated items");
+  if (options.codes) {
+    if (options.alphabet) throw new Error("permutationParam: `alphabet` is for the index; `codes` replace it");
+    return codesPermutation(canonical, options.codes, options.default);
+  }
   const digits = resolveAlphabet(options.alphabet ?? DIGITS_FIRST);
   const lookup = createLookupMap(digits);
   const base = BigInt(digits.length);
@@ -1803,6 +1814,35 @@ function permutationParam(canonical, options = {}) {
     })
   };
   return param;
+}
+function codesPermutation(canonical, codes, dfltOrder) {
+  const pairs = Array.isArray(codes) ? codes : Object.entries(codes);
+  const codeOf = /* @__PURE__ */ new Map();
+  const itemOf = /* @__PURE__ */ new Map();
+  const known = new Set(canonical);
+  for (const [item, code] of pairs) {
+    if (!known.has(item)) throw new Error(`permutationParam: code "${code}" is for "${String(item)}", which isn't in \`canonical\``);
+    if (!CODE_CHAR.test(code)) throw new Error(`permutationParam: code "${code}" must be one character of 0-9A-Za-z-_`);
+    if (itemOf.has(code)) throw new Error(`permutationParam: "${String(itemOf.get(code))}" and "${String(item)}" share code "${code}"`);
+    codeOf.set(item, code);
+    itemOf.set(code, item);
+  }
+  const uncoded = canonical.filter((v) => !codeOf.has(v));
+  if (uncoded.length) throw new Error(`permutationParam: no code for ${uncoded.map((v) => `"${String(v)}"`).join(", ")}`);
+  const dflt = dfltOrder ? complete(dfltOrder, canonical) : null;
+  const isDefault = (order) => !!dflt && order.length === dflt.length && order.every((v, i) => v === dflt[i]);
+  return {
+    encode: (order) => {
+      if (order === null) return void 0;
+      const full = complete(order, canonical);
+      if (isDefault(full)) return void 0;
+      return leading(full, canonical).map((v) => codeOf.get(v)).join("");
+    },
+    ...parseOr(dflt, (raw) => {
+      const items = [...raw].flatMap((c) => itemOf.has(c) ? [itemOf.get(c)] : []);
+      return items.length ? complete(items, canonical) : void 0;
+    })
+  };
 }
 
 // src/diagnostics.ts
@@ -1919,6 +1959,38 @@ function sharedState() {
 }
 var { live, catalogue, listeners } = sharedState();
 var idOf = (strategy, key) => `${strategy}::${key}`;
+function addOwnerRef(entry, owner, delta) {
+  const refs = entry.ownerRefs ?? (entry.ownerRefs = /* @__PURE__ */ new Map([[entry.owner ?? null, entry.refs - delta]]));
+  const n = (refs.get(owner) ?? 0) + delta;
+  if (n > 0) refs.set(owner, n);
+  else refs.delete(owner);
+}
+function ownersOfEntry(entry) {
+  return entry.ownerRefs ? [...entry.ownerRefs.keys()] : [entry.owner ?? null];
+}
+function ownersOf(strategy, key) {
+  const owners = /* @__PURE__ */ new Set();
+  for (const map of [live, catalogue]) {
+    for (const entry of map.values()) {
+      if (entry.strategy !== strategy || !entry.keys.includes(key)) continue;
+      for (const o of ownersOfEntry(entry)) owners.add(o);
+    }
+  }
+  return [...owners];
+}
+var urlForm = (strategy, key) => `${strategy === "hash" ? "#" : "?"}${key}=`;
+var ownerName = (o) => o ?? "the app";
+var warned = /* @__PURE__ */ new Set();
+function warnConflicts(strategy, keys) {
+  for (const key of keys) {
+    const id = idOf(strategy, key);
+    if (warned.has(id)) continue;
+    const owners = ownersOf(strategy, key);
+    if (owners.length < 2) continue;
+    warned.add(id);
+    console.warn(`[use-prms] ${urlForm(strategy, key)} is registered by ${owners.map(ownerName).join(" and ")}, which share its one value; give one of them another key`);
+  }
+}
 function notify() {
   for (const cb of listeners) cb();
 }
@@ -1938,11 +2010,13 @@ function defaultEncodedOf(input) {
 }
 function registerParam(input) {
   const id = idOf(input.strategy, input.key);
+  const owner = input.owner ?? null;
   const existing = live.get(id);
   if (existing) {
     existing.refs += 1;
+    addOwnerRef(existing, owner, 1);
   } else {
-    live.set(id, {
+    const entry = {
       key: input.key,
       keys: input.keys ?? [input.key],
       strategy: input.strategy,
@@ -1954,9 +2028,13 @@ function registerParam(input) {
       examples: input.examples,
       values: input.values,
       defaultEncoded: defaultEncodedOf(input),
-      refs: 1
-    });
+      refs: 1,
+      ...input.owner !== void 0 && { owner: input.owner },
+      ownerRefs: /* @__PURE__ */ new Map([[owner, 1]])
+    };
+    live.set(id, entry);
   }
+  warnConflicts(input.strategy, input.keys ?? [input.key]);
   notify();
   let disposed = false;
   return () => {
@@ -1965,17 +2043,26 @@ function registerParam(input) {
     const entry = live.get(id);
     if (!entry) return;
     entry.refs -= 1;
+    addOwnerRef(entry, owner, -1);
     if (entry.refs <= 0) live.delete(id);
     notify();
   };
 }
 function describeParams(entries, opts = {}) {
   const strategy = opts.strategy ?? "query";
+  const owner = opts.owner ?? null;
   const ids = [];
   for (const [key, meta] of Object.entries(entries)) {
     const id = idOf(strategy, key);
+    ids.push(id);
+    const existing = catalogue.get(id);
+    if (existing) {
+      existing.refs += 1;
+      addOwnerRef(existing, owner, 1);
+      continue;
+    }
     const param = meta.param ?? passthroughParam;
-    catalogue.set(id, {
+    const entry = {
       key,
       keys: [key],
       strategy,
@@ -1986,13 +2073,26 @@ function describeParams(entries, opts = {}) {
       examples: meta.examples,
       values: meta.values,
       defaultEncoded: meta.param ? defaultEncodedOf({ key, strategy, param, multi: meta.multi }) : void 0,
-      refs: 0
-    });
-    ids.push(id);
+      // Counts `describeParams` calls; reflection reports a catalogue-only key with `refs: 0`.
+      refs: 1,
+      ...opts.owner !== void 0 && { owner: opts.owner },
+      ownerRefs: /* @__PURE__ */ new Map([[owner, 1]])
+    };
+    catalogue.set(id, entry);
   }
+  warnConflicts(strategy, Object.keys(entries));
   notify();
+  let disposed = false;
   return () => {
-    for (const id of ids) catalogue.delete(id);
+    if (disposed) return;
+    disposed = true;
+    for (const id of ids) {
+      const entry = catalogue.get(id);
+      if (!entry) continue;
+      entry.refs -= 1;
+      addOwnerRef(entry, owner, -1);
+      if (entry.refs <= 0) catalogue.delete(id);
+    }
     notify();
   };
 }
@@ -2011,6 +2111,7 @@ function catalogueRegistrations(strategy) {
 function __resetRegistry() {
   live.clear();
   catalogue.clear();
+  warned.clear();
   notify();
 }
 
@@ -2070,6 +2171,8 @@ function reflectParams(opts = {}) {
       defaultRaw = base.defaultEncoded ?? param.encodeExplicit?.(param.decode(void 0));
       if (values && defaultRaw !== void 0) defaultLabel = labelOf(values, defaultRaw);
     }
+    const owner = L ? L.owner : C?.owner;
+    const conflicts = keys.map((k) => ({ key: k, owners: ownersOf(strategy, k) })).filter((c) => c.owners.length > 1);
     out.push({
       key,
       keys,
@@ -2083,6 +2186,7 @@ function reflectParams(opts = {}) {
       values,
       defaultEncoded: base.defaultEncoded,
       refs: L?.refs ?? 0,
+      ...owner !== void 0 && { owner },
       ...isAlias && { liveKey },
       state,
       ...raw !== void 0 && { raw },
@@ -2092,7 +2196,8 @@ function reflectParams(opts = {}) {
       ...valueLabel !== void 0 && { valueLabel },
       ...valueLabels !== void 0 && { valueLabels },
       ...defaultRaw !== void 0 && { defaultRaw },
-      ...defaultLabel !== void 0 && { defaultLabel }
+      ...defaultLabel !== void 0 && { defaultLabel },
+      ...conflicts.length > 0 && { conflicts }
     });
   }
   return out;
@@ -2168,13 +2273,14 @@ function updateUrl(params, push = false) {
   window.history[method]({ ...window.history.state }, "", url.toString());
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
-function useParamRegistrations(strategy, specs) {
+function useParamRegistrations(strategy, specs, owner) {
   const sName = strategyName(strategy);
   const specsRef = react.useRef(specs);
   specsRef.current = specs;
   const sig = specs.map((s) => s.key).join("\0");
   react.useEffect(() => {
     const disposers = specsRef.current.map((s) => registerParam({
+      owner,
       key: s.key,
       keys: s.keys,
       strategy: sName,
@@ -2189,7 +2295,7 @@ function useParamRegistrations(strategy, specs) {
     return () => {
       for (const d of disposers) d();
     };
-  }, [sName, sig]);
+  }, [sName, sig, owner]);
 }
 function useUrlBinding(codecs, push, debounceMs) {
   const strategy = getDefaultStrategy();
@@ -2220,7 +2326,7 @@ function useUrlState(key, param, options = {}) {
   const opts = typeof options === "boolean" ? { push: options } : options;
   const { debounce: debounceMs = 0, push = false, onDiagnostic } = opts;
   const strategy = getDefaultStrategy();
-  useParamRegistrations(strategy, [{ key, param, describe: opts.describe }]);
+  useParamRegistrations(strategy, [{ key, param, describe: opts.describe }], opts.owner);
   const codec = react.useMemo(() => toMultiCodec(param), [param]);
   const codecs = react.useMemo(() => ({ [key]: codec }), [key, codec]);
   const { values, write, snapshot } = useUrlBinding(codecs, push, debounceMs);
@@ -2244,7 +2350,8 @@ function useUrlStates(params, options = {}) {
   const strategy = getDefaultStrategy();
   useParamRegistrations(
     strategy,
-    Object.entries(params).map(([key, param]) => ({ key, param, describe: opts.describe?.[key] }))
+    Object.entries(params).map(([key, param]) => ({ key, param, describe: opts.describe?.[key] })),
+    opts.owner
   );
   const codecs = react.useMemo(
     () => Object.fromEntries(
@@ -2276,7 +2383,7 @@ function useMultiUrlState(key, param, options = {}) {
   const opts = typeof options === "boolean" ? { push: options } : options;
   const { debounce: debounceMs = 0, push = false } = opts;
   const strategy = getDefaultStrategy();
-  useParamRegistrations(strategy, [{ key, param, multi: true, describe: opts.describe }]);
+  useParamRegistrations(strategy, [{ key, param, multi: true, describe: opts.describe }], opts.owner);
   const codecs = react.useMemo(
     () => ({ [key]: param }),
     [key, param]
@@ -2292,7 +2399,8 @@ function useMultiUrlStates(params, options = {}) {
   const strategy = getDefaultStrategy();
   useParamRegistrations(
     strategy,
-    Object.keys(params).map((key) => ({ key, param: params[key], multi: true }))
+    Object.keys(params).map((key) => ({ key, param: params[key], multi: true })),
+    opts.owner
   );
   const codecs = react.useMemo(
     () => ({ ...params }),
@@ -2343,6 +2451,7 @@ function useUrlAlias(input) {
   const keysSig = keys.join("\0");
   react.useEffect(() => {
     return registerParam({
+      owner: input.owner,
       key: canonicalKey,
       keys: [...keys],
       strategy: sName,
@@ -2353,7 +2462,7 @@ function useUrlAlias(input) {
       examples: regRef.current.describe?.examples,
       values: regRef.current.describe?.values
     });
-  }, [sName, canonicalKey, keysSig]);
+  }, [sName, canonicalKey, keysSig, input.owner]);
   const urlParams = react.useSyncExternalStore(
     (cb) => strategy.subscribe(cb),
     () => getSnapshot(strategy),
@@ -2497,6 +2606,7 @@ exports.onReflectionChange = onReflectionChange;
 exports.onRegistryChange = onRegistryChange;
 exports.optFloatParam = optFloatParam;
 exports.optIntParam = optIntParam;
+exports.ownersOf = ownersOf;
 exports.paginationParam = paginationParam;
 exports.parseMultiParams = parseMultiParams;
 exports.parseParams = parseParams;

@@ -1,5 +1,5 @@
-import { a as MultiEncoded, P as Param, M as MultiParam, L as LocationStrategy, j as ParamRegistration, S as StrategyName } from './registry-DXx6ghe5.cjs';
-export { E as Encoded, i as ParamDescribe, R as RegisterInput, k as RegistryState, _ as __resetRegistry, u as catalogueRegistrations, c as clearParams, l as describeParams, g as getDefaultStrategy, h as hashStrategy, t as liveRegistrations, e as multiFloatParam, d as multiIntParam, m as multiStringParam, n as notifyLocationChange, o as onRegistryChange, p as parseMultiParams, q as queryStrategy, r as registerParam, s as serializeMultiParams, b as setDefaultStrategy, f as strategyName } from './registry-DXx6ghe5.cjs';
+import { a as MultiEncoded, P as Param, M as MultiParam, L as LocationStrategy, l as ParamOwner, j as ParamRegistration, S as StrategyName } from './registry-CmjfrhNl.cjs';
+export { E as Encoded, i as ParamDescribe, R as RegisterInput, k as RegistryState, _ as __resetRegistry, w as catalogueRegistrations, c as clearParams, u as describeParams, g as getDefaultStrategy, h as hashStrategy, v as liveRegistrations, e as multiFloatParam, d as multiIntParam, m as multiStringParam, n as notifyLocationChange, r as onRegistryChange, o as ownersOf, p as parseMultiParams, q as queryStrategy, t as registerParam, s as serializeMultiParams, b as setDefaultStrategy, f as strategyName } from './registry-CmjfrhNl.cjs';
 
 /**
  * Framework-free URL-state store.
@@ -1147,7 +1147,7 @@ declare function tagFilterParam<T extends string>(options?: TagFilterParamOption
 /**
  * A list's order in the URL: the permutation's index among all orders of a
  * canonical list, in base 64 (`?o=1C` for 5 items; 20 items take at most 11
- * characters).
+ * characters), or its leading items' one-character codes (`?o=qb`).
  */
 
 /**
@@ -1166,17 +1166,27 @@ interface PermutationParamOptions<T> {
     default?: readonly T[];
     /** Digits of the index (default: base 64, digits first, so indexes under 10 read as numbers). */
     alphabet?: Alphabet;
+    /**
+     * Write the order as its items' codes instead of its index: one character each, from `0-9A-Za-z-_`,
+     * as `[item, code]` pairs or (for string items) a record. Only the leading items are written; the rest
+     * follow in canonical order (`?o=qb` is Queens, Brooklyn, then the others).
+     */
+    codes?: [T, string][] | (T extends string ? Record<T, string> : never);
 }
 /**
- * A list's order, e.g. a plot legend's, as its index among the orders of `canonical` (`permutationIndex`).
+ * A list's order, e.g. a plot legend's, as its index among the orders of `canonical` (`permutationIndex`), or
+ * with `codes`, as its leading items' codes.
  *
  * - Without `default`: `null` is absent (the app's own default applies, which may depend on data); any order is
- *   written, the canonical one as `0`.
+ *   written, the canonical one as `0` (with `codes`, as its first item's code).
  * - With `default`: that order is omitted, and absence decodes to it.
  *
- * `canonical` is append-only: added items keep old URLs' orders (the new items go last); removing or reordering
- * items changes them. Encoding drops unknown items and appends missing ones in canonical order, so a value
- * always decodes to a full order.
+ * With the index, `canonical` is append-only: added items keep old URLs' orders (the new items go last); removing
+ * or reordering items changes them. Codes are longer (up to one character per item but the last, against about
+ * `log₆₄ n!` for the index) but readable, and an item keeps its place in old URLs as long as it keeps its code,
+ * whatever else changes. Encoding drops unknown items and appends missing ones in canonical order, so a value
+ * always decodes to a full order. A code URL's unknown or repeated codes are skipped (`stale`); with no known
+ * code it's `malformed`.
  *
  * @example
  * const series = ['PATH', 'Ferry', 'Bus', 'Rail'] as const
@@ -1331,6 +1341,12 @@ declare function cleanUrl<P extends Params>(params: P, policy?: CleanUrlPolicy<P
  * can surface an app's params without importing use-prms.
  */
 
+/** A URL key more than one owner registers: they all read and write its one value. */
+interface ParamConflict {
+    key: string;
+    /** Every owner registering `key`; `null` is the app (a registration with no `owner`). */
+    owners: ParamOwner[];
+}
 /** A registered param plus its live classification against the current URL. */
 interface ParamReflection extends ParamRegistration {
     /** For an alias entry, which of `keys` the URL currently carries. */
@@ -1359,6 +1375,11 @@ interface ParamReflection extends ParamRegistration {
     defaultRaw?: string;
     /** `values[defaultRaw]`: the default's label, when the param has one. */
     defaultLabel?: string;
+    /**
+     * The param's URL keys that another owner also registers (live, or via `describeParams`).
+     * Absent when there are none.
+     */
+    conflicts?: ParamConflict[];
 }
 /** A URL key nothing registered, with its raw value. */
 interface UnknownParam {
@@ -1437,4 +1458,4 @@ declare function getCurrentParams(): Record<string, string | undefined>;
  */
 declare function updateUrl(params: Record<string, string | undefined>, push?: boolean): void;
 
-export { ALPHABETS, type Alphabet, type AlphabetName, BASE64_CHARS, type BBox, type BBoxParamOptions, type Base64Options, type BinaryParamOptions, BitBuffer, type CleanUrlPolicy, type CodeMap, type CodesParamOptions, DEFAULT_TAG_CYCLE, type DateOrGetter, type DatesParamOptions, type DeprecatedInfo, type DeprecatedMigration, type DeprecatedSpec, type FixedPoint, type FlagPackSpec, type FlagPackValues, type Float, type FloatEncoding, type FloatParamOptions, type InspectUrlOptions, type KeyedDiagnostic, type LLZ, type LLZParamOptions, LocationStrategy, type MultiCodec, MultiEncoded, MultiParam, type NumberFieldEncoding, type NumberPath, type NumberTupleField, type NumberTupleParamOptions, precisionSchemes as PRECISION_SCHEMES, type Pagination, Param, type ParamDiagnostic, type ParamReflection, ParamRegistration, type ParamValues, type Params, type PermutationParamOptions, type Point, type PointParamOptions, type PrecisionScheme, REFLECTION_HANDLE_KEY, type ReflectOptions, type ReflectionHandle, StrategyName, type TagDefaults, type TagFilterParamOptions, type TagFilters, type TagPrefixes, type TagState, type UnknownParam, UrlBinding, type UrlDiagnostics, type ViewState, type ViewStateParamOptions, type WriteOptions, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, classifyParam, cleanUrl, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getServerSnapshot, getUrlSnapshot, inspectUrl, intParam, llzParam, multiCodec, multiToSingle, numberArrayParam, numberTupleParam, onReflectionChange, optFloatParam, optIntParam, paginationParam, parseParams, parseSignedParts, permutationAt, permutationIndex, permutationParam, pointParam, precisionSchemes, reflectParams, reflectUnknown, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeParams, singleToMulti, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams };
+export { ALPHABETS, type Alphabet, type AlphabetName, BASE64_CHARS, type BBox, type BBoxParamOptions, type Base64Options, type BinaryParamOptions, BitBuffer, type CleanUrlPolicy, type CodeMap, type CodesParamOptions, DEFAULT_TAG_CYCLE, type DateOrGetter, type DatesParamOptions, type DeprecatedInfo, type DeprecatedMigration, type DeprecatedSpec, type FixedPoint, type FlagPackSpec, type FlagPackValues, type Float, type FloatEncoding, type FloatParamOptions, type InspectUrlOptions, type KeyedDiagnostic, type LLZ, type LLZParamOptions, LocationStrategy, type MultiCodec, MultiEncoded, MultiParam, type NumberFieldEncoding, type NumberPath, type NumberTupleField, type NumberTupleParamOptions, precisionSchemes as PRECISION_SCHEMES, type Pagination, Param, type ParamConflict, type ParamDiagnostic, ParamOwner, type ParamReflection, ParamRegistration, type ParamValues, type Params, type PermutationParamOptions, type Point, type PointParamOptions, type PrecisionScheme, REFLECTION_HANDLE_KEY, type ReflectOptions, type ReflectionHandle, StrategyName, type TagDefaults, type TagFilterParamOptions, type TagFilters, type TagPrefixes, type TagState, type UnknownParam, UrlBinding, type UrlDiagnostics, type ViewState, type ViewStateParamOptions, type WriteOptions, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, classifyParam, cleanUrl, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getServerSnapshot, getUrlSnapshot, inspectUrl, intParam, llzParam, multiCodec, multiToSingle, numberArrayParam, numberTupleParam, onReflectionChange, optFloatParam, optIntParam, paginationParam, parseParams, parseSignedParts, permutationAt, permutationIndex, permutationParam, pointParam, precisionSchemes, reflectParams, reflectUnknown, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeParams, singleToMulti, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams };

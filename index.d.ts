@@ -1,7 +1,7 @@
 import { ParamDiagnostic, Params, UrlDiagnostics, CleanUrlPolicy, ReflectOptions, ParamReflection, UnknownParam } from './core.js';
-export { ALPHABETS, Alphabet, AlphabetName, BASE64_CHARS, BBox, BBoxParamOptions, Base64Options, BinaryParamOptions, BitBuffer, CodeMap, CodesParamOptions, DEFAULT_TAG_CYCLE, DateOrGetter, DatesParamOptions, DeprecatedInfo, DeprecatedMigration, DeprecatedSpec, FixedPoint, FlagPackSpec, FlagPackValues, Float, FloatEncoding, FloatParamOptions, InspectUrlOptions, KeyedDiagnostic, LLZ, LLZParamOptions, MultiCodec, NumberFieldEncoding, NumberPath, NumberTupleField, NumberTupleParamOptions, PRECISION_SCHEMES, Pagination, ParamValues, PermutationParamOptions, Point, PointParamOptions, PrecisionScheme, REFLECTION_HANDLE_KEY, ReflectionHandle, TagDefaults, TagFilterParamOptions, TagFilters, TagPrefixes, TagState, UrlBinding, ViewState, ViewStateParamOptions, WriteOptions, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, classifyParam, cleanUrl, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getServerSnapshot, getUrlSnapshot, inspectUrl, intParam, llzParam, multiCodec, multiToSingle, numberArrayParam, numberTupleParam, onReflectionChange, optFloatParam, optIntParam, paginationParam, parseParams, parseSignedParts, permutationAt, permutationIndex, permutationParam, pointParam, PRECISION_SCHEMES as precisionSchemes, reflectParams, reflectUnknown, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeParams, singleToMulti, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams } from './core.js';
-import { i as ParamDescribe, P as Param, M as MultiParam } from './registry-DXx6ghe5.js';
-export { E as Encoded, L as LocationStrategy, a as MultiEncoded, j as ParamRegistration, R as RegisterInput, k as RegistryState, S as StrategyName, _ as __resetRegistry, u as catalogueRegistrations, c as clearParams, l as describeParams, g as getDefaultStrategy, h as hashStrategy, t as liveRegistrations, e as multiFloatParam, d as multiIntParam, m as multiStringParam, n as notifyLocationChange, o as onRegistryChange, p as parseMultiParams, q as queryStrategy, r as registerParam, s as serializeMultiParams, b as setDefaultStrategy, f as strategyName } from './registry-DXx6ghe5.js';
+export { ALPHABETS, Alphabet, AlphabetName, BASE64_CHARS, BBox, BBoxParamOptions, Base64Options, BinaryParamOptions, BitBuffer, CodeMap, CodesParamOptions, DEFAULT_TAG_CYCLE, DateOrGetter, DatesParamOptions, DeprecatedInfo, DeprecatedMigration, DeprecatedSpec, FixedPoint, FlagPackSpec, FlagPackValues, Float, FloatEncoding, FloatParamOptions, InspectUrlOptions, KeyedDiagnostic, LLZ, LLZParamOptions, MultiCodec, NumberFieldEncoding, NumberPath, NumberTupleField, NumberTupleParamOptions, PRECISION_SCHEMES, Pagination, ParamConflict, ParamValues, PermutationParamOptions, Point, PointParamOptions, PrecisionScheme, REFLECTION_HANDLE_KEY, ReflectionHandle, TagDefaults, TagFilterParamOptions, TagFilters, TagPrefixes, TagState, UrlBinding, ViewState, ViewStateParamOptions, WriteOptions, base64Decode, base64Encode, base64FloatParam, base64Param, bboxParam, binaryParam, boolParam, bytesToFloat, classifyParam, cleanUrl, codeParam, codesParam, createLookupMap, cycleTagFilter, datesParam, decodeDates, defStringParam, effectiveTagState, encodeDates, encodeFloatAllModes, encodePointAllModes, enumParam, flagPackParam, floatParam, floatToBytes, formatSignedParts, fromFixedPoint, fromFloat, getCurrentParams, getServerSnapshot, getUrlSnapshot, inspectUrl, intParam, llzParam, multiCodec, multiToSingle, numberArrayParam, numberTupleParam, onReflectionChange, optFloatParam, optIntParam, paginationParam, parseParams, parseSignedParts, permutationAt, permutationIndex, permutationParam, pointParam, PRECISION_SCHEMES as precisionSchemes, reflectParams, reflectUnknown, resolveAlphabet, resolvePrecision, runPassesTagFilters, serializeParams, singleToMulti, stringParam, stringsParam, tagFilterParam, toFixedPoint, toFloat, toMultiCodec, updateUrl, validateAlphabet, viewStateParam, writeParams } from './core.js';
+import { i as ParamDescribe, P as Param, M as MultiParam } from './registry-CmjfrhNl.js';
+export { E as Encoded, L as LocationStrategy, a as MultiEncoded, l as ParamOwner, j as ParamRegistration, R as RegisterInput, k as RegistryState, S as StrategyName, _ as __resetRegistry, w as catalogueRegistrations, c as clearParams, u as describeParams, g as getDefaultStrategy, h as hashStrategy, v as liveRegistrations, e as multiFloatParam, d as multiIntParam, m as multiStringParam, n as notifyLocationChange, r as onRegistryChange, o as ownersOf, p as parseMultiParams, q as queryStrategy, t as registerParam, s as serializeMultiParams, b as setDefaultStrategy, f as strategyName } from './registry-CmjfrhNl.js';
 
 /**
  * React bindings for URL-parameter state.
@@ -41,6 +41,12 @@ interface UseUrlStateOptions {
      * doesn't affect encoding.
      */
     describe?: ParamDescribe;
+    /**
+     * The library this param belongs to, e.g. `'file-tree'`. Leave unset for the app's own params.
+     * Reflection reports it, and the same key registered by two owners is a conflict: reflection
+     * lists it in `conflicts`, and the registry warns once.
+     */
+    owner?: string;
 }
 /**
  * Options for `useUrlStates` (multi-key) — extends single-key options with
@@ -238,6 +244,11 @@ interface AliasInput<T> {
      * entry keyed by the canonical key, claiming every key in `keys`.
      */
     describe?: ParamDescribe;
+    /**
+     * The library this value belongs to (see `UseUrlStateOptions.owner`). Every key in `keys`
+     * counts as the owner's, so an alias key the app also uses is reported as a conflict.
+     */
+    owner?: string;
 }
 /**
  * React hook for managing one logical value sourced from multiple URL

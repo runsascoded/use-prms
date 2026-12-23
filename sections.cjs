@@ -138,6 +138,38 @@ function sharedState() {
 }
 var { live, catalogue, listeners } = sharedState();
 var idOf = (strategy, key) => `${strategy}::${key}`;
+function addOwnerRef(entry, owner, delta) {
+  const refs = entry.ownerRefs ?? (entry.ownerRefs = /* @__PURE__ */ new Map([[entry.owner ?? null, entry.refs - delta]]));
+  const n = (refs.get(owner) ?? 0) + delta;
+  if (n > 0) refs.set(owner, n);
+  else refs.delete(owner);
+}
+function ownersOfEntry(entry) {
+  return entry.ownerRefs ? [...entry.ownerRefs.keys()] : [entry.owner ?? null];
+}
+function ownersOf(strategy, key) {
+  const owners = /* @__PURE__ */ new Set();
+  for (const map of [live, catalogue]) {
+    for (const entry of map.values()) {
+      if (entry.strategy !== strategy || !entry.keys.includes(key)) continue;
+      for (const o of ownersOfEntry(entry)) owners.add(o);
+    }
+  }
+  return [...owners];
+}
+var urlForm = (strategy, key) => `${strategy === "hash" ? "#" : "?"}${key}=`;
+var ownerName = (o) => o ?? "the app";
+var warned = /* @__PURE__ */ new Set();
+function warnConflicts(strategy, keys) {
+  for (const key of keys) {
+    const id = idOf(strategy, key);
+    if (warned.has(id)) continue;
+    const owners = ownersOf(strategy, key);
+    if (owners.length < 2) continue;
+    warned.add(id);
+    console.warn(`[use-prms] ${urlForm(strategy, key)} is registered by ${owners.map(ownerName).join(" and ")}, which share its one value; give one of them another key`);
+  }
+}
 function notify() {
   for (const cb of listeners) cb();
 }
@@ -157,11 +189,13 @@ function defaultEncodedOf(input) {
 }
 function registerParam(input) {
   const id = idOf(input.strategy, input.key);
+  const owner = input.owner ?? null;
   const existing = live.get(id);
   if (existing) {
     existing.refs += 1;
+    addOwnerRef(existing, owner, 1);
   } else {
-    live.set(id, {
+    const entry = {
       key: input.key,
       keys: input.keys ?? [input.key],
       strategy: input.strategy,
@@ -173,9 +207,13 @@ function registerParam(input) {
       examples: input.examples,
       values: input.values,
       defaultEncoded: defaultEncodedOf(input),
-      refs: 1
-    });
+      refs: 1,
+      ...input.owner !== void 0 && { owner: input.owner },
+      ownerRefs: /* @__PURE__ */ new Map([[owner, 1]])
+    };
+    live.set(id, entry);
   }
+  warnConflicts(input.strategy, input.keys ?? [input.key]);
   notify();
   let disposed = false;
   return () => {
@@ -184,6 +222,7 @@ function registerParam(input) {
     const entry = live.get(id);
     if (!entry) return;
     entry.refs -= 1;
+    addOwnerRef(entry, owner, -1);
     if (entry.refs <= 0) live.delete(id);
     notify();
   };
@@ -263,6 +302,8 @@ function reflectParams(opts = {}) {
       defaultRaw = base.defaultEncoded ?? param.encodeExplicit?.(param.decode(void 0));
       if (values && defaultRaw !== void 0) defaultLabel = labelOf(values, defaultRaw);
     }
+    const owner = L ? L.owner : C?.owner;
+    const conflicts = keys.map((k) => ({ key: k, owners: ownersOf(strategy, k) })).filter((c) => c.owners.length > 1);
     out.push({
       key,
       keys,
@@ -276,6 +317,7 @@ function reflectParams(opts = {}) {
       values,
       defaultEncoded: base.defaultEncoded,
       refs: L?.refs ?? 0,
+      ...owner !== void 0 && { owner },
       ...isAlias && { liveKey },
       state,
       ...raw !== void 0 && { raw },
@@ -285,7 +327,8 @@ function reflectParams(opts = {}) {
       ...valueLabel !== void 0 && { valueLabel },
       ...valueLabels !== void 0 && { valueLabels },
       ...defaultRaw !== void 0 && { defaultRaw },
-      ...defaultLabel !== void 0 && { defaultLabel }
+      ...defaultLabel !== void 0 && { defaultLabel },
+      ...conflicts.length > 0 && { conflicts }
     });
   }
   return out;
