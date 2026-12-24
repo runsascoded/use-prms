@@ -40,3 +40,26 @@ The layout effect then rewrites the URL's section to `live`, as it already does 
 ## Then in ctbk
 
 Bump `use-prms` (`pds gh use-prms`). Change `www/e2e/map-embed.spec.ts`'s `openHomeMap` back to scrolling in two steps (`scrollIntoViewIfNeeded` on `#map`, then centering the map), which reproduces the bug without the fix.
+
+## Implementation
+
+Done as specced. In `navScroll` (`src/sections/nav.ts`) the rule sits after the path-change branch, so it covers same-path changes only:
+
+```ts
+if (navType === 'POP' && next.key === prev.key) return { kind: 'none' }
+```
+
+The layout effect's existing `none` handling then rewrites the URL's section to `live`.
+
+Tests (each failed before the fix and passes with it):
+
+- `nav.test.ts`: "a synthetic popstate carrying a section the reader has since left never moves the page". It checks the spec's case, with and without a saved position; before the fix it returned `{ kind: 'section', id: 'plot' }`.
+- `spy.test.tsx` ("scroll attribution"): "a param write's popstate the router commits after the reader moved on doesn't scroll back". The spy names `b`; a `writeParams`-style write (`replaceState` with the state copied, then a synthetic `popstate`) carries `?s=b&x=1`; the reader scrolls to `c`; only then does the router commit. Before the fix the spy called `scrollIntoView` on `sec-b` three times and named `b`. Now it scrolls nowhere, and the URL stays `?s=c&x=1` with `c` named.
+- `a same-path link to a section other than the live one scrolls to it` (a `PUSH`) still passes. So do all 52 site e2e tests, including back/forward restore.
+
+README: the section spy's "A URL that names the view" bullet now says other params' writes never move the page, even when committed late.
+
+Two consequences of keying on the entry:
+
+- **Back across a push-mode write.** A push-mode `writeParams` copies `history.state`, including the spy's `upKey`, into the new entry. (`nav.test.ts` already relies on this: a push's synthetic `popstate` must read as the same entry.) So a real Back across such a push is also a same-key `POP`, and it no longer moves the page. Before, it moved only when the earlier entry held a section the router hadn't seen as `prev`. Neither version restores that entry's position, because the two entries share one position key. Unchanged here.
+- **The section key written through `writeParams`.** A `useUrlState` setter on the spy's own key fires a same-key synthetic `popstate`, so it no longer moves the page. `jumpToSection`, `SectionLink` and router navigation (`PUSH` / `REPLACE`) are how to move to a section.

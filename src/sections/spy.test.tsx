@@ -319,6 +319,31 @@ describe('scroll attribution', () => {
     expect([window.location.search, result.current, scrolls.mock.calls[0]]).toEqual(['', '', [{ top: 0, behavior: 'instant' }]])
   })
 
+  it("a param write's popstate the router commits after the reader moved on doesn't scroll back", () => {
+    const { result, rerender } = renderHook(
+      ({ nav }) => { useSectionSpy({ sections: ids, mode: prefixed, nav }); return useSectionInView() },
+      { initialProps: { nav: navAt() } },
+    )
+    scrollTo(900)
+    wait(200)
+    expect(window.location.search).toBe('?s=b')
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.id) }
+    // `writeParams`: the same entry (state copied, so the same key), then a
+    // synthetic `popstate` carrying `?s=b`.
+    act(() => {
+      window.history.replaceState({ ...window.history.state }, '', '/?s=b&x=1')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    // The reader reaches `c` before a slow render commits the router's change.
+    scrollTo(1700)
+    wait(200)
+    expect(window.location.search).toBe('?s=c&x=1')
+    rerender({ nav: navAt({ search: '?s=b&x=1' }) })
+    wait(500)
+    expect([scrolled, window.location.search, result.current]).toEqual([[], '?s=c&x=1', 'sec-c'])
+  })
+
   it('a shrinking page clamping scrollY neither names a section nor saves the position', () => {
     mount()
     scrollTo(1700)

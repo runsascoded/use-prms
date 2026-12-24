@@ -54,6 +54,15 @@ describe('navScroll (ported from hashSpy, generalized to sections)', () => {
     expect(navScroll(sec('/b', '', 'a'), sec('/b', '', 'c'), 'PUSH', 'tbl', undefined))
       .toEqual({ kind: 'none' })
   })
+  it('a synthetic popstate carrying a section the reader has since left never moves the page', () => {
+    // ctbk: the spy wrote `?section=plot`; a `writeParams` (same entry, same key)
+    // fired `popstate` with it; the reader moved on to `map` before the router
+    // committed it, so `plot` reads as a section the router has never seen.
+    expect(navScroll(sec('/', '', 'k'), sec('/', 'plot', 'k'), 'POP', 'map', undefined))
+      .toEqual({ kind: 'none' })
+    expect(navScroll(sec('/', '', 'k'), sec('/', 'plot', 'k'), 'POP', 'map', 1200))
+      .toEqual({ kind: 'none' })
+  })
   it('a same-path link to a section other than the live one scrolls to it', () => {
     expect(navScroll(sec('/b', '', 'a'), sec('/b', 'mtime', 'c'), 'PUSH', 'tbl', undefined))
       .toEqual({ kind: 'section', id: 'mtime' })

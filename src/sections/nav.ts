@@ -40,6 +40,8 @@ export type NavScroll =
  * so a `navigate({ search })` that carries the load-time section back while
  * the reader has scrolled past it is a no-op. On a path change, a `next`
  * section equal to `prev`'s is likewise a carry-over and is dropped (→ top).
+ * A same-path `POP` that keeps the entry's key never moves the page: it's a
+ * re-sync (a synthetic `popstate`), not the reader's back / forward.
  */
 export function navScroll(
   prev: NavSection | null,
@@ -63,6 +65,11 @@ export function navScroll(
     if (next.section && next.section === prev.section) return { kind: 'top' }
     return next.section ? target : { kind: 'top' }
   }
+  // A POP that keeps the entry is a re-sync: `writeParams`' synthetic
+  // `popstate` (or another library's), carrying whatever section the URL held
+  // when it fired. The router may commit it after the reader has moved on, when
+  // that section reads as one it has never seen.
+  if (navType === 'POP' && next.key === prev.key) return { kind: 'none' }
   // Same path (a param change, a legacy rewrite, use-prms re-syncing the
   // router to the spy's section): only an explicitly new section moves the page.
   return next.section !== live && next.section !== prev.section ? target : { kind: 'none' }
