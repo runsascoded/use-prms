@@ -45,6 +45,8 @@ type NavScroll = {
  * so a `navigate({ search })` that carries the load-time section back while
  * the reader has scrolled past it is a no-op. On a path change, a `next`
  * section equal to `prev`'s is likewise a carry-over and is dropped (→ top).
+ * A same-path `POP` that keeps the entry's key never moves the page: it's a
+ * re-sync (a synthetic `popstate`), not the reader's back / forward.
  */
 declare function navScroll(prev: NavSection | null, next: NavSection, navType: NavType, live: string, saved: number | undefined): NavScroll;
 /** Reference-line geometry for {@link sectionInView}. */

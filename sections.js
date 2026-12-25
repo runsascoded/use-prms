@@ -372,6 +372,7 @@ function navScroll(prev, next, navType, live2, saved) {
     if (next.section && next.section === prev.section) return { kind: "top" };
     return next.section ? target : { kind: "top" };
   }
+  if (navType === "POP" && next.key === prev.key) return { kind: "none" };
   return next.section !== live2 && next.section !== prev.section ? target : { kind: "none" };
 }
 var defaultReference = {
