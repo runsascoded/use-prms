@@ -549,11 +549,13 @@ function writeSection(mode, id, op) {
   (op === "push" ? silentPushState : silentReplaceState)(history.state, "", url);
 }
 var parkedAt = (el) => parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-function focusSection(el) {
-  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
-  try {
-    el.focus({ preventScroll: true });
-  } catch {
+function focusSection(el, focus = true) {
+  if (focus) {
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+    }
   }
   el.setAttribute("data-section-target", "");
 }
@@ -714,6 +716,7 @@ function useSectionSpy(opts = {}) {
   const prevHash = react.useRef("");
   const keyRef = react.useRef("");
   const target = react.useRef({ kind: "none" });
+  const targetFocus = react.useRef(null);
   const stopPursuit = react.useRef(() => {
   });
   react.useEffect(() => {
@@ -750,7 +753,8 @@ function useSectionSpy(opts = {}) {
       if (!el) return false;
       const top = el.getBoundingClientRect().top;
       if (Math.abs(top - parkedAt(el)) < 4 && top === last && h === lastH) {
-        focusSection(el);
+        const a = document.activeElement;
+        focusSection(el, !a || a === document.body || a === targetFocus.current);
         return true;
       }
       last = top;
@@ -811,6 +815,7 @@ function useSectionSpy(opts = {}) {
     }
     publishSection(next.section);
     target.current = act;
+    targetFocus.current = document.activeElement;
     if (act.kind === "top") {
       stopPursuit.current();
       markOwnScroll();
