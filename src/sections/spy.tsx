@@ -192,9 +192,12 @@ function writeSection(mode: SectionMode, id: string, op: 'replace' | 'push'): vo
 
 const parkedAt = (el: Element): number => parseFloat(getComputedStyle(el).scrollMarginTop) || 0
 
-function focusSection(el: HTMLElement): void {
-  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
-  try { el.focus({ preventScroll: true }) } catch { /* focus best-effort */ }
+/** Mark `el` the section target and, unless `focus` is false, focus it (without scrolling). */
+function focusSection(el: HTMLElement, focus = true): void {
+  if (focus) {
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
+    try { el.focus({ preventScroll: true }) } catch { /* focus best-effort */ }
+  }
   el.setAttribute('data-section-target', '')
 }
 
@@ -387,6 +390,8 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
   const prevHash = useRef('')
   const keyRef = useRef('')
   const target = useRef<NavScroll>({ kind: 'none' })
+  /** What had focus when the navigation set `target`: a pursuit focuses its section only if focus is still there. */
+  const targetFocus = useRef<Element | null>(null)
   const stopPursuit = useRef<() => void>(() => {})
 
   // Warn when the mode could not be resolved (e.g. fragment mode under
@@ -426,7 +431,13 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       const el = document.getElementById(id)
       if (!el) return false
       const top = el.getBoundingClientRect().top
-      if (Math.abs(top - parkedAt(el)) < 4 && top === last && h === lastH) { focusSection(el); return true }
+      if (Math.abs(top - parkedAt(el)) < 4 && top === last && h === lastH) {
+        // Don't take focus from a control the reader has focused since (a
+        // radio, a text field: input the pursuit doesn't count as taking over).
+        const a = document.activeElement
+        focusSection(el, !a || a === document.body || a === targetFocus.current)
+        return true
+      }
       last = top
       lastH = h
       el.scrollIntoView({ behavior: 'instant', block: 'start' })
@@ -505,6 +516,7 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
     }
     publishSection(next.section)
     target.current = act
+    targetFocus.current = document.activeElement
     if (act.kind === 'top') {
       stopPursuit.current()
       markOwnScroll()

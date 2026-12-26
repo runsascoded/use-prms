@@ -344,6 +344,48 @@ describe('scroll attribution', () => {
     expect([scrolled, window.location.search, result.current]).toEqual([[], '?s=c&x=1', 'sec-c'])
   })
 
+  describe('focus when a pursuit settles', () => {
+    // A pursuit settles once its section stays parked (top 0) with the page height unchanged.
+    let growing = false
+    beforeEach(() => {
+      growing = false
+      stub(document.documentElement, 'scrollHeight', { get: () => (growing ? (height += 10) : height) })
+      Element.prototype.scrollIntoView = function (this: Element) { y = tops[this.id] }
+    })
+    const sectionC = () => document.getElementById('sec-c')!
+
+    it('with focus untouched, the section is focused and marked', () => {
+      mount('?s=c')
+      wait(1000)
+      expect([document.activeElement?.id, sectionC().hasAttribute('data-section-target')]).toEqual(['sec-c', true])
+    })
+
+    it('a control the reader focuses meanwhile keeps focus, through a re-arm; the section is still marked', () => {
+      const radio = document.createElement('input')
+      radio.type = 'radio'
+      radio.id = 'week'
+      sectionC().appendChild(radio)
+      growing = true
+      window.history.replaceState({}, '', '/?s=c')
+      const { rerender } = renderHook(
+        ({ deps }) => useSectionSpy({ sections: ids, mode: prefixed, nav: navAt({ search: '?s=c' }), deps }),
+        { initialProps: { deps: [0] } },
+      )
+      wait(500)
+      expect(sectionC().hasAttribute('data-section-target')).toBe(false)
+      // A key in an `<input>` isn't the reader scrolling, so the pursuit goes on.
+      act(() => {
+        radio.focus()
+        radio.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      })
+      // The key's write redraws content: the pursuit re-arms, then the layout settles.
+      rerender({ deps: [1] })
+      growing = false
+      wait(1000)
+      expect([document.activeElement?.id, sectionC().hasAttribute('data-section-target')]).toEqual(['week', true])
+    })
+  })
+
   it('a shrinking page clamping scrollY neither names a section nor saves the position', () => {
     mount()
     scrollTo(1700)
