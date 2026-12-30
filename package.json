@@ -1,6 +1,6 @@
 {
   "name": "use-prms",
-  "version": "0.6.0-dist.fb3ff09",
+  "version": "0.6.0-dist.48918cb",
   "main": "./index.cjs",
   "module": "./index.js",
   "types": "./index.d.ts",

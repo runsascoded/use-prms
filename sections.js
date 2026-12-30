@@ -375,6 +375,12 @@ function navScroll(prev, next, navType, live2, saved) {
   if (navType === "POP" && next.key === prev.key) return { kind: "none" };
   return next.section !== live2 && next.section !== prev.section ? target : { kind: "none" };
 }
+function scrolledOutside(prev, now, vh) {
+  const dy = now.y - prev.y;
+  if (Math.abs(dy) <= 2 || Math.abs(dy - (now.d - prev.d)) <= 2) return false;
+  const clamped = now.h < prev.h && dy < 0 && now.y >= Math.max(0, now.h - vh) - 1;
+  return !clamped;
+}
 var defaultReference = {
   offset: () => 0,
   nearFrac: 1 / 3,
@@ -715,6 +721,9 @@ function useSectionSpy(opts = {}) {
   const keyRef = useRef("");
   const target = useRef({ kind: "none" });
   const targetFocus = useRef(null);
+  const parked = useRef(null);
+  const syncScroll = useRef(() => {
+  });
   const stopPursuit = useRef(() => {
   });
   useEffect(() => {
@@ -750,6 +759,13 @@ function useSectionSpy(opts = {}) {
       const el = document.getElementById(id);
       if (!el) return false;
       const top = el.getBoundingClientRect().top;
+      if (parked.current && scrolledOutside(parked.current, { y: window.scrollY, d: top + window.scrollY, h }, window.innerHeight)) {
+        target.current = { kind: "none" };
+        parked.current = null;
+        stop();
+        syncScroll.current();
+        return true;
+      }
       if (Math.abs(top - parkedAt(el)) < 4 && top === last && h === lastH) {
         const a = document.activeElement;
         focusSection(el, !a || a === document.body || a === targetFocus.current);
@@ -758,6 +774,7 @@ function useSectionSpy(opts = {}) {
       last = top;
       lastH = h;
       el.scrollIntoView({ behavior: "instant", block: "start" });
+      parked.current = { y: window.scrollY, d: el.getBoundingClientRect().top + window.scrollY, h: document.documentElement.scrollHeight };
       return false;
     };
     const endPursuit = beginPursuit();
@@ -814,6 +831,7 @@ function useSectionSpy(opts = {}) {
     publishSection(next.section);
     target.current = act;
     targetFocus.current = document.activeElement;
+    parked.current = null;
     if (act.kind === "top") {
       stopPursuit.current();
       markOwnScroll();
@@ -879,6 +897,7 @@ function useSectionSpy(opts = {}) {
       lastWrite = performance.now();
       writeSection(mode, id, "replace");
     };
+    syncScroll.current = sync;
     const onScroll = () => {
       extendJump();
       if (raf || isSpyScroll(performance.now())) return;
@@ -899,6 +918,8 @@ function useSectionSpy(opts = {}) {
       window.removeEventListener("popstate", onPop, { capture: true });
       if (raf) cancelAnimationFrame(raf);
       clearTimeout(trail);
+      syncScroll.current = () => {
+      };
       history.scrollRestoration = prevRestoration;
     };
   }, [mode, write]);
