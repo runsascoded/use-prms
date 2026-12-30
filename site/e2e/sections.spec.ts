@@ -185,3 +185,51 @@ test.describe('Section spy (/hash route)', () => {
     await expect(page.getByRole('button', { name: '#id' })).toBeDisabled()
   })
 })
+
+test.describe('A deep link pursued while content lands above it (param mode)', () => {
+  // Content above the app grows for 3s after load, as on a page whose plots
+  // land late, so the pursuit of `?s=codes` is still re-parking when these act.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const late = document.createElement('div')
+        document.body.prepend(late)
+        const start = performance.now()
+        const iv = setInterval(() => {
+          late.style.height = `${late.offsetHeight + 40}px`
+          if (performance.now() - start > 3000) clearInterval(iv)
+        }, 100)
+      })
+    })
+    await page.goto('/?s=codes')
+    await expect.poll(() => codesOffset(page)).toBe(0)
+  })
+  // `+ 0`: `Math.round` can give `-0`, which `toBe(0)` rejects.
+  const codesOffset = async (page: Page) => (await parkOffset(page, 'section-codes')) + 0
+  const marked = (page: Page) => page.evaluate(() => document.getElementById('section-codes')!.hasAttribute('data-section-target'))
+  const focusedInView = (page: Page) => page.evaluate(() => {
+    const r = document.activeElement!.getBoundingClientRect()
+    return r.top >= 0 && r.bottom <= window.innerHeight
+  })
+
+  test('with nothing else scrolling, the section ends parked and marked (guard)', async ({ page }) => {
+    await expect(page.locator('#section-codes[data-section-target]')).toHaveCount(1, { timeout: 10_000 })
+    expect([await codesOffset(page), new URL(page.url()).search]).toEqual([0, '?s=codes'])
+  })
+
+  test("an app's `scrollBy` ends the pursuit: the page stays, and the URL names what's in view", async ({ page }) => {
+    expect(await marked(page)).toBe(false)
+    await page.evaluate(() => window.scrollBy(0, 900))
+    await page.waitForTimeout(1500)
+    expect([await codesOffset(page), await marked(page)]).toEqual([-900, false])
+    expect(new URL(page.url()).search).not.toBe('?s=codes')
+  })
+
+  test('focusing a control far below ends the pursuit: the control stays in view', async ({ page }) => {
+    expect(await marked(page)).toBe(false)
+    // `focus()` without `preventScroll`: the browser scrolls the control into view, as for Tab.
+    await page.locator('#section-flagpack button').first().focus()
+    await page.waitForTimeout(1500)
+    expect([await focusedInView(page), await marked(page)]).toEqual([true, false])
+  })
+})

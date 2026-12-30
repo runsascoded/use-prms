@@ -75,6 +75,28 @@ export function navScroll(
   return next.section !== live && next.section !== prev.section ? target : { kind: 'none' }
 }
 
+/** The page as a pursuit left it: `scrollY`, its section's document offset, the page height. */
+export interface Parked {
+  y: number
+  d: number
+  h: number
+}
+
+/**
+ * Whether something other than the pursuit scrolled the page since it parked
+ * its section (pure, for tests): `scrollY` moved, and not by the section's own
+ * shift. A layout shift above moves the section and leaves `scrollY` (or, with
+ * scroll anchoring, moves it just as far), so an outside scroll shows even
+ * while content above is still landing. A shrinking page clamping `scrollY` to
+ * its new bottom isn't a scroll.
+ */
+export function scrolledOutside(prev: Parked, now: Parked, vh: number): boolean {
+  const dy = now.y - prev.y
+  if (Math.abs(dy) <= 2 || Math.abs(dy - (now.d - prev.d)) <= 2) return false
+  const clamped = now.h < prev.h && dy < 0 && now.y >= Math.max(0, now.h - vh) - 1
+  return !clamped
+}
+
 /** Reference-line geometry for {@link sectionInView}. */
 export interface ReferenceLine {
   /** Height (px) of whatever sticks to the top; the line sits just below it. Default `() => 0`. */

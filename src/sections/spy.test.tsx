@@ -386,6 +386,126 @@ describe('scroll attribution', () => {
     })
   })
 
+  describe("a scroll the spy didn't make, during a pursuit", () => {
+    // The page grows on every read while `growing`, so the pursuit of `?s=c`
+    // stays open; `scrollIntoView` parks a section at the top, as far as the page allows.
+    const tops0 = { ...tops }
+    let growing = true
+    let scrolled: string[] = []
+    beforeEach(() => {
+      growing = true
+      scrolled = []
+      stub(document.documentElement, 'scrollHeight', { get: () => (growing ? (height += 10) : height) })
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this.id)
+        y = Math.min(tops[this.id], height - 900)
+      }
+    })
+    afterEach(() => { Object.assign(tops, tops0) })
+
+    const positions = () => JSON.parse(sessionStorage.getItem('use-prms:sections:pos') ?? '{}') as Record<string, number>
+    const entryKey = () => (window.history.state as { upKey: string }).upKey
+    const marked = () => document.getElementById('sec-c')!.hasAttribute('data-section-target')
+    /** Move the page with no input event the spy counts (an app's `scrollBy`, find-in-page, Vimium). */
+    const moveTo = (to: number) => act(() => { y = to; window.dispatchEvent(new Event('scroll')) })
+    /** Stop the page growing, and give an open pursuit time to settle. */
+    const settle = () => { growing = false; wait(1500) }
+
+    it('ends the pursuit, names the section in view and saves the position, even if content re-arms it first', () => {
+      window.history.replaceState({}, '', '/?s=c')
+      const { result, rerender } = renderHook(
+        ({ deps }) => { useSectionSpy({ sections: ids, mode: prefixed, nav: navAt({ search: '?s=c' }), deps }); return useSectionInView() },
+        { initialProps: { deps: [0] } },
+      )
+      wait(600)
+      expect([y, marked()]).toEqual([1800, false])
+      scrolled = []
+      moveTo(900)
+      rerender({ deps: [1] })
+      settle()
+      expect([y, scrolled, window.location.search, result.current, positions()[entryKey()], marked()])
+        .toEqual([900, [], '?s=b', 'sec-b', 900, false])
+    })
+
+    it('an outside scroll while content above the section is still landing ends the pursuit too', () => {
+      const { result } = mount('?s=c')
+      wait(600)
+      scrolled = []
+      // Between two nudges: the section moves down 100px, and an app scrolls the page up.
+      act(() => { tops['sec-c'] += 100 })
+      moveTo(900)
+      settle()
+      expect([y, scrolled, window.location.search, result.current, marked()]).toEqual([900, [], '?s=b', 'sec-b', false])
+    })
+
+    it('a re-arm after the pursuit settled and the reader scrolled away leaves the page there', () => {
+      window.history.replaceState({}, '', '/?s=c')
+      const { result, rerender } = renderHook(
+        ({ deps }) => { useSectionSpy({ sections: ids, mode: prefixed, nav: navAt({ search: '?s=c' }), deps }); return useSectionInView() },
+        { initialProps: { deps: [0] } },
+      )
+      settle()
+      expect([y, marked()]).toEqual([1800, true])
+      window.dispatchEvent(new Event('wheel'))
+      scrollTo(900)
+      wait(200)
+      scrolled = []
+      // Late content changes `deps`, re-arming the (settled) pursuit.
+      rerender({ deps: [1] })
+      wait(1000)
+      expect([y, scrolled, window.location.search, result.current]).toEqual([900, [], '?s=b', 'sec-b'])
+    })
+
+    it('Tab to a control far from the section: the page stays where focus took it', () => {
+      const far = document.createElement('button')
+      far.id = 'far'
+      document.getElementById('sec-b')!.appendChild(far)
+      const { result } = mount('?s=c')
+      wait(600)
+      scrolled = []
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+        far.focus()
+        // The browser scrolls the focused control into view.
+        y = 1000
+        window.dispatchEvent(new Event('scroll'))
+      })
+      settle()
+      expect([y, scrolled, window.location.search, result.current, document.activeElement?.id, marked()])
+        .toEqual([1000, [], '?s=b', 'sec-b', 'far', false])
+    })
+
+    it('content above the section grows: the pursuit re-parks it, then settles (guard)', () => {
+      const { result } = mount('?s=c')
+      wait(600)
+      act(() => { tops['sec-c'] += 300 })
+      settle()
+      expect([y, window.location.search, result.current, marked()]).toEqual([2100, '?s=c', 'sec-c', true])
+    })
+
+    it('scroll anchoring moves the page with the section: the pursuit goes on (guard)', () => {
+      const { result } = mount('?s=c')
+      wait(600)
+      act(() => { tops['sec-c'] += 300 })
+      moveTo(2100)
+      settle()
+      expect([y, window.location.search, result.current, marked()]).toEqual([2100, '?s=c', 'sec-c', true])
+    })
+
+    it('the page shrinks and clamps scrollY to its new bottom: the pursuit goes on (guard)', () => {
+      const { result } = mount('?s=c')
+      wait(600)
+      growing = false
+      height = 2500
+      moveTo(1600)
+      wait(300)
+      // Content lands again, and the section can park.
+      height = 3000
+      settle()
+      expect([y, window.location.search, result.current, marked()]).toEqual([1800, '?s=c', 'sec-c', true])
+    })
+  })
+
   it('a shrinking page clamping scrollY neither names a section nor saves the position', () => {
     mount()
     scrollTo(1700)

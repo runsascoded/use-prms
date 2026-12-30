@@ -16,7 +16,7 @@ import { registerParam, type ParamDescribe } from '../registry.js'
 // Publishes the reflection handle, so an app using only `use-prms/sections` has one.
 import '../reflect.js'
 import type { Param } from '../types.js'
-import { navScroll, sectionInView, defaultReference, type NavScroll, type NavSection, type NavType, type ReferenceLine } from './nav.js'
+import { navScroll, scrolledOutside, sectionInView, defaultReference, type NavScroll, type NavSection, type NavType, type Parked, type ReferenceLine } from './nav.js'
 import { INPUT_EVENTS, beginJump, beginPursuit, extendJump, isSpyScroll, lastInputAt, markOwnScroll, onInput } from './userScroll.js'
 
 export type { NavType, NavScroll, NavSection, ReferenceLine } from './nav.js'
@@ -392,6 +392,10 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
   const target = useRef<NavScroll>({ kind: 'none' })
   /** What had focus when the navigation set `target`: a pursuit focuses its section only if focus is still there. */
   const targetFocus = useRef<Element | null>(null)
+  /** Where the last nudge left the page; kept across re-arms, reset by each navigation. */
+  const parked = useRef<Parked | null>(null)
+  /** The scroll spy's save-and-name, for a pursuit that yields to a scroll it didn't make. */
+  const syncScroll = useRef<() => void>(() => {})
   const stopPursuit = useRef<() => void>(() => {})
 
   // Warn when the mode could not be resolved (e.g. fragment mode under
@@ -431,6 +435,16 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       const el = document.getElementById(id)
       if (!el) return false
       const top = el.getBoundingClientRect().top
+      // Something else scrolled the page since the last nudge (Tab to a far
+      // control, an app's `scrollIntoView`, find-in-page, Vimium): leave the
+      // page there, as reader input would, and name what's in view.
+      if (parked.current && scrolledOutside(parked.current, { y: window.scrollY, d: top + window.scrollY, h }, window.innerHeight)) {
+        target.current = { kind: 'none' }
+        parked.current = null
+        stop()
+        syncScroll.current()
+        return true
+      }
       if (Math.abs(top - parkedAt(el)) < 4 && top === last && h === lastH) {
         // Don't take focus from a control the reader has focused since (a
         // radio, a text field: input the pursuit doesn't count as taking over).
@@ -441,6 +455,7 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       last = top
       lastH = h
       el.scrollIntoView({ behavior: 'instant', block: 'start' })
+      parked.current = { y: window.scrollY, d: el.getBoundingClientRect().top + window.scrollY, h: document.documentElement.scrollHeight }
       return false
     }
     const endPursuit = beginPursuit()
@@ -517,6 +532,7 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
     publishSection(next.section)
     target.current = act
     targetFocus.current = document.activeElement
+    parked.current = null
     if (act.kind === 'top') {
       stopPursuit.current()
       markOwnScroll()
@@ -600,6 +616,7 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       lastWrite = performance.now()
       writeSection(mode, id, 'replace')
     }
+    syncScroll.current = sync
     const onScroll = (): void => {
       extendJump()
       if (raf || isSpyScroll(performance.now())) return
@@ -620,6 +637,7 @@ export function useSectionSpy(opts: SectionSpyOptions = {}): void {
       window.removeEventListener('popstate', onPop, { capture: true })
       if (raf) cancelAnimationFrame(raf)
       clearTimeout(trail)
+      syncScroll.current = () => {}
       history.scrollRestoration = prevRestoration
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

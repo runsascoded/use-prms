@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { navScroll, sectionInView, referenceLine, defaultReference, type NavSection } from './nav.js'
+import { navScroll, scrolledOutside, sectionInView, referenceLine, defaultReference, type NavSection } from './nav.js'
 import { beginJump, beginPursuit, extendJump, isSpyScroll, markOwnScroll, onInput, resetScrollAttribution } from './userScroll.js'
 
 const sec = (pathname: string, section = '', key = 'k0'): NavSection => ({ pathname, section, key })
@@ -78,6 +78,34 @@ describe('navScroll (ported from hashSpy, generalized to sections)', () => {
   it('path change carrying the previous entry’s section → top (section stripped)', () => {
     expect(navScroll(sec('/a', 'diff', 'a'), sec('/b', 'diff', 'b'), 'PUSH', 'diff', undefined))
       .toEqual({ kind: 'top' })
+  })
+})
+
+describe('scrolledOutside', () => {
+  // The pursuit parked its section at scrollY 1800 (document offset 1800); viewport 800.
+  const parked = { y: 1800, d: 1800, h: 4000 }
+  const vh = 800
+  it("scrollY moved, and not by the section's shift: something else scrolled the page", () => {
+    expect([
+      scrolledOutside(parked, { y: 900, d: 1800, h: 4000 }, vh),
+      scrolledOutside(parked, { y: 2400, d: 1801, h: 4000 }, vh),
+      // While content above is still landing (the section moved 100px)…
+      scrolledOutside(parked, { y: 2700, d: 1900, h: 4100 }, vh),
+      // … and with scroll anchoring following it (900 + 100).
+      scrolledOutside(parked, { y: 2800, d: 1900, h: 4100 }, vh),
+      // The page shrank, but scrollY isn't at its new bottom: not a clamp.
+      scrolledOutside(parked, { y: 1000, d: 1800, h: 3000 }, vh),
+    ]).toEqual([true, true, true, true, true])
+  })
+  it('layout shifts, scroll anchoring, jitter and the shrink clamp are not', () => {
+    expect([
+      scrolledOutside(parked, { y: 1800, d: 2100, h: 4300 }, vh),  // content above grew
+      scrolledOutside(parked, { y: 2100, d: 2100, h: 4300 }, vh),  // the same, with scroll anchoring
+      scrolledOutside(parked, { y: 1500, d: 1500, h: 3700 }, vh),  // content above shrank, with anchoring
+      scrolledOutside(parked, { y: 1800, d: 1800, h: 5000 }, vh),  // content below grew
+      scrolledOutside(parked, { y: 1802, d: 1800, h: 4000 }, vh),  // within 2px
+      scrolledOutside(parked, { y: 1600, d: 1800, h: 2400 }, vh),  // shrank; scrollY clamped to 2400 - 800
+    ]).toEqual([false, false, false, false, false, false])
   })
 })
 

@@ -73,3 +73,49 @@ If the demo site can hold a pursuit open (for example a section above the target
 ## Consumer side
 
 The consumer app moves to the new dist, and its e2e tests should keep passing. Its phone test's touch swipe still works but is no longer needed only to stop the pursuit. A `scrollIntoViewIfNeeded` would now end the pursuit too.
+
+## Implementation
+
+Requirements 1, 2 and 4 are done; restores are left as they are (option 1 of requirement 3). The detection rule changed from the spec's, as below.
+
+### The rule: `scrollY` moved, and not by the section's shift
+
+The spec's test, "`S` moved and `D` moved by 2px or less", misses an outside scroll whenever content above the section is still landing in the same interval. `D` then moves too, and the step reads as a layout shift. That is the case that matters: a pursuit is open because content is still landing. The e2e test below grows content above the app throughout, and with the spec's rule both of its cancel cases still failed (the section re-parked).
+
+`scrolledOutside(prev, now, vh)` in `nav.ts` compares the two movements instead. A layout shift above moves `D` and leaves `S`, or with scroll anchoring moves `S` by the same `ΔD`. So `S` moving by neither 0 nor `ΔD` (each within 2px) means something else scrolled the page:
+
+```ts
+const dy = now.y - prev.y
+if (Math.abs(dy) <= 2 || Math.abs(dy - (now.d - prev.d)) <= 2) return false
+const clamped = now.h < prev.h && dy < 0 && now.y >= Math.max(0, now.h - vh) - 1
+return !clamped
+```
+
+Every row of the spec's table comes out the same. The new rows (an outside scroll while `D` moves, with and without anchoring) are now caught. One miss remains: the anchor node is inside the section, below its top, and content grows between the two. Then `S` shifts and `D` doesn't. With the section parked at the viewport's top, the anchor is its first visible content, so the gap is a few pixels at most.
+
+### `spy.tsx`
+
+- A `parked` ref records `{ y, d, h }` right after each nudge's `scrollIntoView`. Each navigation that sets `target` resets it, and re-arms keep it. A per-`pursue()` baseline would miss an outside scroll just before a `deps` re-arm, because the re-armed pursuit nudges at once.
+- Before nudging, a section step checks `scrolledOutside`. On a hit it sets `target` to none, clears `parked`, stops the pursuit (explicitly, since the first `step()`'s return value is ignored), and runs the scroll spy's `sync` through a `syncScroll` ref. That saves the position for the entry and names the section in view, as a reader's scroll would.
+- Keeping the baseline across re-arms also fixes an older case. After a pursuit settles, `target` stays set, so a later `deps` change re-ran the pursuit and pulled a reader who had scrolled away back to the section. Now the re-armed step sees `S` moved and `D` didn't, and leaves the page there.
+
+Restores (`kind: 'restore'`) have no section to measure and are unchanged. The README says so.
+
+### Tests
+
+- `nav.test.ts`, "scrolledOutside": five cases that count as outside scrolls (including the two with `D` moving) and six that don't (content above grew; the same with anchoring; content above shrank with anchoring; content below grew; within 2px; the clamp).
+- `spy.test.tsx`, "scroll attribution › a scroll the spy didn't make, during a pursuit". The page grows while the pursuit of `?s=c` runs; `scrollIntoView` parks a section as far as the page allows.
+  - An outside scroll, then a `deps` re-arm before the next nudge: no further `scrollIntoView`, `?s=b`, `sec-b` named, position 900 saved, `sec-c` not marked. Fails before the fix.
+  - An outside scroll while the section also moved 100px: the same. Fails before the fix, and also under the spec's rule.
+  - A re-arm after the pursuit settled and the reader scrolled away: the page stays, `?s=b`. Fails before the fix.
+  - Tab (a `keydown`, then `focus()` on a button in `sec-b`, then the browser's scroll): the page stays, `?s=b`, and focus stays on the button. Fails before the fix.
+  - Guards, passing before and after: content above grows (re-parks, then settles and marks), anchoring (goes on), the shrink clamp (goes on, then parks once content lands).
+- `site/e2e/sections.spec.ts`, "A deep link pursued while content lands above it". No demo knob was needed: an init script prepends a `div` to `<body>` and grows it 40px every 100ms for 3s, which keeps a real pursuit of `/?s=codes` open in Chromium, with real scroll anchoring.
+  - Guard: with nothing else scrolling, the section ends parked and marked.
+  - An app's `scrollBy(0, 900)`: 1.5s later the section is still 900px above the viewport, unmarked, and the URL names another section.
+  - `focus()` on a button in `#section-flagpack` (the browser scrolls it into view): 1.5s later it's still in view, and the section is unmarked.
+  - The last two fail before the fix. A real `keyboard.press('Tab')` from the body passed before the fix (its first stop is already on screen), so it's not included.
+
+669 unit tests and 55 site e2e tests pass; the three new e2e tests passed 15 of 15 with `--repeat-each=5`.
+
+README: the "Deep links that land" bullet now says outside scrolls end the pursuit and the URL names the section in view. It also says an ended pursuit marks nothing (so a test waiting on `data-section-target` shouldn't scroll first), and that restores still hold their position.
